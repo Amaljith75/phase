@@ -519,6 +519,10 @@ void StemEngine::renderChunk(float* out, int n, Track* t) {
     bool stemMode = false;
     const int nd = t ? (int)t->decks.size() : 0;
     const double beatPeriod = 1.0 / bps;
+    const bool holdMode = globals_[G_DECK_HOLD].load() > 0.5f;
+    // Gain staging: summing several full songs adds ~3 dB per doubling; give
+    // mashups headroom so the master limiter isn't squashing the mix.
+    const float deckHeadroom = nd > 1 ? 1.f / std::sqrt((float)nd) : 1.f;
     for (int d = 0; d < nd; ++d) {
         const Deck& deck = t->decks[d];
         // Per-deck play/pause. A paused deck holds its place: its timeline
@@ -544,7 +548,7 @@ void StemEngine::renderChunk(float* out, int n, Track* t) {
             dd.fade.setTarget(dd.on ? 1.f : 0.f);
             fadeAt[i] = dd.fade.next();
             // Freeze only once faded out, so the fade itself plays real audio.
-            if (!dd.on && fadeAt[i] < 1e-4f) dd.hold += step_[i];
+            if (holdMode && !dd.on && fadeAt[i] < 1e-4f) dd.hold += step_[i];
             holdAt[i] = dd.hold;
         }
         deckHoldPub_[d].store(dd.hold, std::memory_order_relaxed);
@@ -590,7 +594,7 @@ void StemEngine::renderChunk(float* out, int n, Track* t) {
             // Per-deck stem level and key (only meaningful for stem decks).
             const int slot = stems ? s : kNumStems - 1;
             auto& g = deckDsp_[d].gain[slot];
-            g.setTarget((stems ? deck_[d][D_GAIN_VOCALS + s].load() : 1.f) * vol);
+            g.setTarget((stems ? deck_[d][D_GAIN_VOCALS + s].load() : 1.f) * vol * deckHeadroom);
             for (int i = 0; i < n; ++i) {
                 const float k = g.next();
                 L[i] *= k;

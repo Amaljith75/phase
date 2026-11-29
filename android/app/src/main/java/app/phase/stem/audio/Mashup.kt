@@ -14,7 +14,8 @@ data class DeckState(
     val stemGains: List<Float> = listOf(1f, 1f, 1f, 1f),
     val volume: Float = 1f,
     val pitch: Float = 0f,
-    val keyLock: Boolean = true,
+    /** Off by default: varispeed sync sounds clean; key lock adds pitch-shift artefacts. */
+    val keyLock: Boolean = false,
     val sync: Boolean = true,
     /** Start position on the timeline, in beats of the master tempo. */
     val startBeats: Int = 0,
@@ -92,7 +93,7 @@ data class MashupState(
                     .put("sourceBeatOffset", d.sourceBeatOffset.toDouble())
                     .put("stemGains", JSONArray(d.stemGains.map { it.toDouble() }))
                     .put("volume", d.volume.toDouble()).put("pitch", d.pitch.toDouble())
-                    .put("keyLock", d.keyLock).put("sync", d.sync)
+                    .put("keyLock2", d.keyLock).put("sync", d.sync)
                     .put("startBeats", d.startBeats).put("nudgeMs", d.nudgeMs.toDouble())
                     .put("stemMuted", JSONArray(d.stemMuted))
                     .put("trimIn", d.trimIn.toDouble()).put("trimOut", d.trimOut.toDouble())
@@ -120,7 +121,7 @@ data class MashupState(
                     stemGains = if (g != null && g.length() == 4) (0 until 4).map { g.getDouble(it).toFloat() } else listOf(1f, 1f, 1f, 1f),
                     volume = d.optDouble("volume", 1.0).toFloat(),
                     pitch = d.optDouble("pitch", 0.0).toFloat(),
-                    keyLock = d.optBoolean("keyLock", true),
+                    keyLock = d.optBoolean("keyLock2", false), // older saves defaulted to on; reset for clarity
                     sync = d.optBoolean("sync", true),
                     startBeats = d.optInt("startBeats", 0),
                     nudgeMs = d.optDouble("nudgeMs", 0.0).toFloat(),

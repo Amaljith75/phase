@@ -265,7 +265,7 @@ int main() {
         auto vox = [](int i) -> double { return i < 0 ? 0 : 0.1 * std::sin(2 * M_PI * 440 * i / 44100.0); };
         double maxErr = 0;
         for (int i = sr / 10; i < sr * 3; ++i) {
-            const double want = sig(i) + sig(i - sr) - vox(i - sr);
+            const double want = (sig(i) + sig(i - sr) - vox(i - sr)) * (1.0 / std::sqrt(2.0));  // mashup headroom
             maxErr = std::max(maxErr, std::fabs(out[2 * i] - want));
         }
         std::printf("    two-deck mix max deviation %.6f\n", maxErr);
@@ -283,7 +283,7 @@ int main() {
         maxErr = 0;
         for (int i = sr / 10; i < sr / 2; ++i) {
             const double t = 2.5 + (double)i / sr;
-            const double want = sig((int)std::lround(t * 2 * sr));
+            const double want = sig((int)std::lround(t * 2 * sr)) * (1.0 / std::sqrt(2.0));
             maxErr = std::max(maxErr, std::fabs(out[2 * i] - want));
         }
         std::printf("    2x tempo deck max deviation %.5f\n", maxErr);
@@ -302,7 +302,7 @@ int main() {
         double tail = 0;
         for (int i = sr / 10; i < 2 * sr; ++i) {
             const double t = 0.5 + (double)i / sr;
-            const double want = t < 2.0 ? sig((int)std::lround((5.0 + t) * sr)) : 0.0;
+            const double want = t < 2.0 ? sig((int)std::lround((5.0 + t) * sr)) * (1.0 / std::sqrt(2.0)) : 0.0;
             if (std::fabs(t - 2.0) < 0.02) continue;  // edge sample
             maxErr = std::max(maxErr, std::fabs(out[2 * i] - want));
             if (t > 2.05) tail = std::max(tail, (double)std::fabs(out[2 * i]));
@@ -318,6 +318,7 @@ int main() {
         std::string err;
         e.loadDecks({DeckSpec{stems, sr}, DeckSpec{stems, sr}}, &err);
         e.setGlobal(G_BPM, 120);  // beat = 0.5 s
+        e.setGlobal(G_DECK_HOLD, 1);  // DJ cue mode
         e.setDeckParam(0, D_VOLUME, 0.f);  // listen to deck 1 only
         e.snapSmoothers();
         e.setPlaying(true);
@@ -347,10 +348,41 @@ int main() {
         };
         for (int i = (int)(0.25 * sr); i < sr; ++i) {
             const double t = 2.3 + (double)i / sr;
-            maxErr = std::max(maxErr, std::fabs(out[2 * i] - sig((int)std::lround((t - hold) * sr))));
+            maxErr = std::max(maxErr, std::fabs(out[2 * i] - sig((int)std::lround((t - hold) * sr)) * (1.0 / std::sqrt(2.0))));
         }
         std::printf("    resumed content max deviation %.5f\n", maxErr);
         CHECK(maxErr < 3e-4, "resumed song continues from where it was paused");
+    }
+
+    std::printf("[decks] arrangement mode: lane pause mutes in place\n");
+    {
+        StemEngine e;
+        e.prepare(sr);
+        std::string err;
+        e.loadDecks({DeckSpec{stems, sr}, DeckSpec{stems, sr}}, &err);
+        e.setGlobal(G_BPM, 120);
+        e.setDeckParam(0, D_VOLUME, 0.f);
+        e.snapSmoothers();
+        e.setPlaying(true);
+        renderSeconds(e, 1.0);
+        e.setDeckParam(1, D_PLAYING, 0.f);
+        renderSeconds(e, 1.3);
+        CHECK(e.deckHold(1) == 0.0, "muted lane keeps its place on the timeline");
+        e.setDeckParam(1, D_PLAYING, 1.f);
+        auto out = renderSeconds(e, 1.0);
+        int first = -1;
+        for (int i = 0; i < sr; ++i) if (std::fabs(out[2 * i]) > 1e-4f) { first = i; break; }
+        CHECK(first > 0 && std::fabs(first / (double)sr - 0.2) < 0.003, "unmuted lane re-enters on the next beat");
+        auto sig = [](int i) -> double {
+            return 0.1 * std::sin(2 * M_PI * 440 * i / 44100.0) + ((i % 11025 < 200) ? 0.2 : 0.0) +
+                   0.1 * std::sin(2 * M_PI * 55 * i / 44100.0) + 0.05 * std::sin(2 * M_PI * 880 * i / 44100.0);
+        };
+        double maxErr = 0;
+        for (int i = (int)(0.25 * sr); i < sr; ++i) {
+            const double t = 2.3 + (double)i / sr;
+            maxErr = std::max(maxErr, std::fabs(out[2 * i] - sig((int)std::lround(t * sr)) / std::sqrt(2.0)));
+        }
+        CHECK(maxErr < 3e-4, "lane plays its own timeline position after unmuting (stays in sync)");
     }
 
     std::printf("[dj] roll, tape stop, sound pads\n");

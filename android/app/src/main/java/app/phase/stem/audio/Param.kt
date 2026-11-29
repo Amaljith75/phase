@@ -111,6 +111,7 @@ object GlobalParam {
     const val VOCODER_ROOT = 2
     const val VOCODER_MINOR = 3
     const val ROLL = 4
+    const val DECK_HOLD = 5
 }
 
 /** Synthesised DJ one-shots (engine/dsp/SfxBank.h order). */

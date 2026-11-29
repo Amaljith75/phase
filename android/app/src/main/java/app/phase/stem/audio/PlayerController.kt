@@ -229,12 +229,32 @@ class PlayerController(
         saveSoon()
     }
 
-    /** Play/pause one song of the mashup; resuming drops it in on the next beat. */
+    /**
+     * Lane play/pause. Lanes never disturb each other: while the timeline runs,
+     * a lane button only mutes/unmutes that lane (in place, re-entering on the
+     * next beat). From a stop, it starts the timeline with just that lane.
+     */
     fun toggleDeck(index: Int) {
         val m = _state.value.mashup ?: return
         val d = m.decks.getOrNull(index) ?: return
-        updateMashup { s -> s.copy(decks = s.decks.mapIndexed { i, x -> if (i == index) x.copy(playing = !x.playing) else x }) }
-        if (!d.playing && !NativeEngine.nIsPlaying()) setPlaying(true)
+        val running = NativeEngine.nIsPlaying()
+        if (running && d.playing) {
+            val next = m.decks.mapIndexed { i, x -> if (i == index) x.copy(playing = false) else x }
+            updateMashup { it.copy(decks = next) }
+            if (next.none { it.playing }) setPlaying(false)
+        } else if (running) {
+            updateMashup { s -> s.copy(decks = s.decks.mapIndexed { i, x -> if (i == index) x.copy(playing = true) else x }) }
+        } else {
+            updateMashup { s -> s.copy(decks = s.decks.mapIndexed { i, x -> x.copy(playing = i == index) }) }
+            setPlaying(true)
+        }
+    }
+
+    /** Master play: all lanes play from the playhead; pause stops everything. */
+    fun toggleMashupAll() {
+        if (NativeEngine.nIsPlaying()) { setPlaying(false); return }
+        updateMashup { s -> s.copy(decks = s.decks.map { it.copy(playing = true) }) }
+        setPlaying(true)
     }
 
     private fun applyDecks(m: MashupState) {

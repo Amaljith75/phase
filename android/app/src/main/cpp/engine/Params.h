@@ -74,6 +74,7 @@ enum GlobalParam : int {
     G_VOCODER_ROOT,     // MIDI note of the vocoder carrier chord
     G_VOCODER_MINOR,    // 1 = minor chord
     G_ROLL,             // beat-repeat length in beats; 0 = off
+    G_DECK_HOLD,        // 1 = a paused deck holds its place (DJ cue); 0 = it mutes in place (arrangement)
     G_COUNT
 };
 
