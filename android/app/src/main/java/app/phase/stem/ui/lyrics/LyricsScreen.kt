@@ -134,7 +134,7 @@ fun LyricsScreen(onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (mode == Mode.VIEW) onBack() else mode = Mode.VIEW }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = PhaseColors.Mist) }
             Column(Modifier.weight(1f)) {
-                MetalTitle("LYRICS", PhaseType.title.copy(letterSpacing = 4.sp))
+                MetalTitle("LYRICS", style = PhaseType.title.copy(letterSpacing = 4.sp))
                 Text(track.title, style = PhaseType.labelSmall, color = PhaseColors.Steel, maxLines = 1)
             }
             IconButton(onClick = { player.togglePlay() }) {
@@ -256,7 +256,7 @@ private fun LrcEditor(initial: String, onSave: (String) -> Unit) {
 @Composable
 private fun TapSync(base: Lyrics, positionMs: () -> Long, accent: androidx.compose.ui.graphics.Color, onStamp: () -> Unit, onDone: (Lyrics) -> Unit) {
     val lines = remember { base.lines.map { it.text }.toMutableList() }
-    val stamps = remember { mutableStateOf(base.lines.map { it.timeMs }.toMutableList()) }
+    val stamps = remember { mutableStateOf(base.lines.map { it.timeMs }) }
     var idx by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
     LaunchedEffect(idx) { if (idx in lines.indices) listState.animateScrollToItem((idx - 2).coerceAtLeast(0)) }

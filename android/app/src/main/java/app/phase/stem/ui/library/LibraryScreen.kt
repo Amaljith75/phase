@@ -100,7 +100,7 @@ fun LibraryScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                MetalTitle("LIBRARY", PhaseType.title.copy(letterSpacing = PhaseType.label.letterSpacing), Modifier.weight(1f))
+                MetalTitle("LIBRARY", modifier = Modifier.weight(1f), style = PhaseType.title.copy(letterSpacing = PhaseType.label.letterSpacing))
                 HardwareKey("IMPORT", icon = Icons.Rounded.Add, onClick = onImport)
             }
         }

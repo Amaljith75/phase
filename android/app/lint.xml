@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- x86_64 is in phaseAbis (build.gradle.kts); lint cannot evaluate the list. -->
+    <issue id="ChromeOsAbiSupport" severity="ignore" />
+    <!-- Library versions are pinned to the set the engine and CI are tested with;
+         upgrades happen deliberately, not on every lint run. -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <!-- The adaptive icon stays in mipmap-anydpi-v26: aapt needs the PNG
+         fallbacks next to it, which an unqualified anydpi folder would shadow. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>

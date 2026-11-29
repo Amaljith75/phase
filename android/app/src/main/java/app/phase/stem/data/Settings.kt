@@ -1,5 +1,6 @@
 package app.phase.stem.data
 
+import androidx.core.content.edit
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -93,8 +94,8 @@ class SettingsStore(context: Context) {
     }
 
     private fun save(s: AppSettings) {
-        prefs.edit()
-            .putString("separationEngine", s.separationEngine)
+        prefs.edit {
+            putString("separationEngine", s.separationEngine)
             .putString("serverUrl", s.serverUrl.trim())
             .putString("serverToken", s.serverToken.trim())
             .putString("separationModel", s.separationModel)
@@ -114,6 +115,6 @@ class SettingsStore(context: Context) {
             .putBoolean("keepScreenOn", s.keepScreenOn)
             .putLong("uiAccent", s.uiAccent)
             .putString("uiBackground", s.uiBackground)
-            .apply()
+        }
     }
 }

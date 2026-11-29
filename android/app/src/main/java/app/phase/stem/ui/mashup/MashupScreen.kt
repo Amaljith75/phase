@@ -189,7 +189,7 @@ fun MashupScreen(mashupId: String?, seedTrackId: String?, onBack: () -> Unit, on
                 )
                 IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete mashup", tint = PhaseColors.Steel) }
             } else {
-                MetalTitle("MASHUP", PhaseType.title.copy(letterSpacing = PhaseType.label.letterSpacing), Modifier.weight(1f))
+                MetalTitle("MASHUP", modifier = Modifier.weight(1f), style = PhaseType.title.copy(letterSpacing = PhaseType.label.letterSpacing))
             }
         }
         if (m == null) {

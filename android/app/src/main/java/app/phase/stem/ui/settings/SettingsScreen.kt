@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -80,7 +81,7 @@ fun SettingsScreen(contentPadding: PaddingValues, onLicenses: () -> Unit = {}) {
     var token by remember { mutableStateOf(s.serverToken) }
     var status by remember { mutableStateOf<ProviderStatus?>(null) }
     var testing by remember { mutableStateOf(false) }
-    var storageTick by remember { mutableStateOf(0) }
+    var storageTick by remember { mutableIntStateOf(0) }
 
     fun test() {
         store.update { it.copy(serverUrl = serverUrl.trim(), serverToken = token.trim()) }
@@ -94,7 +95,7 @@ fun SettingsScreen(contentPadding: PaddingValues, onLicenses: () -> Unit = {}) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
-            MetalTitle("SETTINGS", PhaseType.title.copy(letterSpacing = PhaseType.label.letterSpacing), Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+            MetalTitle("SETTINGS", modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp), style = PhaseType.title.copy(letterSpacing = PhaseType.label.letterSpacing))
         }
         // -------------------------------------------------- processing
         item {

@@ -86,7 +86,7 @@ fun EffectsScreen(initialBus: Bus, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(PhaseColors.background).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = PhaseColors.Mist) }
-            MetalTitle("FX STUDIO", PhaseType.title.copy(letterSpacing = PhaseType.label.letterSpacing), Modifier.weight(1f))
+            MetalTitle("FX STUDIO", modifier = Modifier.weight(1f), style = PhaseType.title.copy(letterSpacing = PhaseType.label.letterSpacing))
             IconButton(onClick = { presets = true }) { Icon(Icons.Rounded.Bookmarks, "Presets", tint = PhaseColors.Mist) }
             IconButton(onClick = { haptics.reject(); player.resetBus(bus) }) { Icon(Icons.Rounded.RestartAlt, "Reset bus", tint = PhaseColors.Mist) }
         }

@@ -175,7 +175,7 @@ fun HardwareKey(
 }
 
 @Composable
-fun MetalTitle(text: String, style: TextStyle = PhaseType.display, modifier: Modifier = Modifier) {
+fun MetalTitle(text: String, modifier: Modifier = Modifier, style: TextStyle = PhaseType.display) {
     Text(text, style = style.copy(brush = PhaseColors.metal), modifier = modifier)
 }
 

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -69,7 +70,7 @@ class SeparationWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             // instead of looping forever.
             val attempts = applicationContext.getSharedPreferences("separation_attempts", Context.MODE_PRIVATE)
             val n = attempts.getInt(trackId, 0) + 1
-            attempts.edit().putInt(trackId, n).commit()
+            attempts.edit(commit = true) { putInt(trackId, n) } // must survive a crash
             var result: Result? = null
             try {
                 result = if (n > 3) {
@@ -80,7 +81,7 @@ class SeparationWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 result
             } finally {
                 // Not reached on process death, which is exactly what we count.
-                if (result !is Result.Retry) attempts.edit().remove(trackId).apply()
+                if (result != Result.retry()) attempts.edit { remove(trackId) }
             }
         }
     }
@@ -170,7 +171,7 @@ class SeparationWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
 
     private fun foregroundInfo(title: String, progress: Float, stage: String, onDevice: Boolean): ForegroundInfo {
         val nm = applicationContext.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
+        if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Stem separation", NotificationManager.IMPORTANCE_LOW))
         }
         val n = NotificationCompat.Builder(applicationContext, CHANNEL)
