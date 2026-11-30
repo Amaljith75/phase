@@ -101,8 +101,9 @@ jobs:
           else
             echo "PHASE_VERSION_NAME=0.2.0-dev.${GITHUB_RUN_NUMBER}" >> $GITHUB_ENV
           fi
-          # Above every earlier build (CI used 100+N; direct builds went up to 150).
-          echo "PHASE_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> $GITHUB_ENV
+          # Minutes since 1970: always increases, for CI and local builds alike
+          # (and is above every earlier code), so updates never look like downgrades.
+          echo "PHASE_VERSION_CODE=$(( $(date +%s) / 60 ))" >> $GITHUB_ENV
       - name: Signing key from secrets (optional)
         env:
           KEYSTORE_B64: ${{ secrets.PHASE_KEYSTORE_BASE64 }}

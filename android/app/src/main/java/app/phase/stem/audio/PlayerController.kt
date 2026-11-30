@@ -250,11 +250,16 @@ class PlayerController(
         }
     }
 
-    /** Master play: all lanes play from the playhead; pause stops everything. */
+    /**
+     * ALL: every lane together on the shared beat grid. If only some lanes are
+     * playing, the rest join in on the next beat; if all are playing, pause.
+     */
     fun toggleMashupAll() {
-        if (NativeEngine.nIsPlaying()) { setPlaying(false); return }
+        val m = _state.value.mashup ?: return
+        val running = NativeEngine.nIsPlaying()
+        if (running && m.decks.all { it.playing }) { setPlaying(false); return }
         updateMashup { s -> s.copy(decks = s.decks.map { it.copy(playing = true) }) }
-        setPlaying(true)
+        if (!running) setPlaying(true)
     }
 
     private fun applyDecks(m: MashupState) {
