@@ -101,7 +101,8 @@ jobs:
           else
             echo "PHASE_VERSION_NAME=0.2.0-dev.${GITHUB_RUN_NUMBER}" >> $GITHUB_ENV
           fi
-          echo "PHASE_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> $GITHUB_ENV
+          # Above every earlier build (CI used 100+N; direct builds went up to 150).
+          echo "PHASE_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> $GITHUB_ENV
       - name: Signing key from secrets (optional)
         env:
           KEYSTORE_B64: ${{ secrets.PHASE_KEYSTORE_BASE64 }}
