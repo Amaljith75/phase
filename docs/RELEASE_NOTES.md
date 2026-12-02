@@ -16,3 +16,8 @@ mashups and mixes are kept.
   song ends the next one plays automatically.
 - Next/previous also work from the notification, lock screen, headphones and
   the mini player.
+- **Lyrics in English:** tap **English** on the lyrics screen to see an English
+  line under every lyric line, still in sync with the song. Tamil, Hindi,
+  Telugu, Kannada, Korean, Spanish and ~50 more languages translate on your
+  phone (one-time ~30 MB download per language); Malayalam and others are
+  translated online. **Language** lets you choose the language yourself.

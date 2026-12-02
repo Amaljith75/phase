@@ -22,6 +22,14 @@ device.
   screen, Phase sends the song's title, artist, album and duration to
   [LRCLIB](https://lrclib.net) to search for lyrics. No audio and no
   identifiers are sent. You can disable this in *Settings → Lyrics*.
+- **Lyrics translation.** Only when you tap *English* on the lyrics screen.
+  For most languages (e.g. Tamil, Hindi, Telugu, Kannada) translation runs
+  **on your phone** using Google ML Kit; the first time, a translation model
+  for that language is downloaded from Google, and no lyrics leave the device.
+  For languages not available on the phone (e.g. Malayalam), the lyric lines
+  are sent to the [MyMemory](https://mymemory.translated.net) translation
+  service. No audio and no identifiers are sent. You can turn online
+  translation off in *Settings → Lyrics*.
 - **Self-hosted separation server (advanced, off by default).** If you
   switch *Settings → AI separation → Engine* to *My own server*, the songs
   you separate are uploaded to the server address **you** enter. That server

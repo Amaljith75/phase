@@ -138,6 +138,9 @@ dependencies {
     implementation("com.google.oboe:oboe:1.9.3")
     implementation(project(":separation"))
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // Lyrics translation: on-device models (downloaded once per language) + language detection.
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

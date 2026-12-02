@@ -39,6 +39,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,6 +94,17 @@ fun LyricsScreen(onBack: () -> Unit) {
     val dbTrack by graph.db.tracks().observe(track.id).collectAsState(initial = track)
     val lyrics = remember(dbTrack?.lyricsLrc) { dbTrack?.lyricsLrc?.let { Lyrics.parse(it) } }
     var mode by remember { mutableStateOf(Mode.VIEW) }
+    // English translation (cached per song; recomputed when the lyrics change).
+    val translator = graph.lyricsTranslator
+    val cacheFile = remember(track.id) { java.io.File(graph.storage.trackDir(track.id), "lyrics-en.json") }
+    val lyricLines = lyrics?.lines?.map { it.text } ?: emptyList()
+    var translation by remember(lyrics) { mutableStateOf<app.phase.stem.lyrics.LyricsTranslation?>(null) }
+    var showEnglish by rememberSaveable { mutableStateOf(false) }
+    var translating by remember { mutableStateOf(false) }
+    var pickLanguage by remember { mutableStateOf(false) }
+    LaunchedEffect(lyrics) {
+        translation = if (lyricLines.isEmpty()) null else withContext(Dispatchers.IO) { translator.load(cacheFile, lyricLines) }
+    }
     var status by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
 
@@ -107,6 +122,37 @@ fun LyricsScreen(onBack: () -> Unit) {
                     save(parsed.toLrc())
                     status = if (parsed.isSynced) "Imported ${parsed.lines.size} synced lines" else "Imported (not time-synced — use SYNC)"
                 }
+            }
+        }
+    }
+
+    fun translate(forceLang: String? = null) {
+        if (lyricLines.isEmpty() || translating) return
+        translating = true
+        status = "Detecting language…"
+        scope.launch {
+            try {
+                val lang = forceLang ?: translator.detect(lyricLines)
+                if (lang == null) {
+                    status = "Couldn't tell the language — pick it with LANGUAGE."
+                    pickLanguage = true
+                    return@launch
+                }
+                if (lang == "en") {
+                    status = "These lyrics look like English. If they're another language written in English letters, pick it with LANGUAGE."
+                    return@launch
+                }
+                val t = translator.translate(lyricLines, lang, settings.onlineTranslate) { msg -> scope.launch { status = msg } }
+                translator.save(cacheFile, lyricLines, t)
+                translation = t
+                showEnglish = true
+                status = "${t.sourceName} → English · ${if (t.engine == "on-device") "translated on your phone" else "translated online"}"
+            } catch (e: app.phase.stem.lyrics.TranslationException) {
+                status = e.message
+            } catch (e: Exception) {
+                status = "Translation failed: ${e.message ?: "unknown error"}"
+            } finally {
+                translating = false
             }
         }
     }
@@ -145,6 +191,25 @@ fun LyricsScreen(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (settings.onlineLyrics) HardwareKey(if (searching) "SEARCHING" else "FIND ONLINE", icon = Icons.Rounded.Search, enabled = !searching) { searchOnline() }
                 HardwareKey("IMPORT .LRC", icon = Icons.Rounded.FileOpen) { importLrc.launch(arrayOf("*/*")) }
+                if (lyrics != null && lyrics.lines.isNotEmpty()) {
+                    HardwareKey(
+                        when {
+                            translating -> "TRANSLATING"
+                            showEnglish && translation != null -> "HIDE ENGLISH"
+                            else -> "ENGLISH"
+                        },
+                        icon = Icons.Rounded.Translate, active = showEnglish && translation != null, enabled = !translating,
+                    ) {
+                        when {
+                            translation == null -> translate()
+                            else -> {
+                                showEnglish = !showEnglish
+                                translation?.let { t -> if (showEnglish) status = "${t.sourceName} → English" }
+                            }
+                        }
+                    }
+                    HardwareKey("LANGUAGE", icon = Icons.Rounded.Language, enabled = !translating) { pickLanguage = true }
+                }
                 HardwareKey("EDIT", icon = Icons.Rounded.Edit) { mode = Mode.EDIT }
                 if (lyrics != null && lyrics.lines.isNotEmpty()) HardwareKey("TAP SYNC", icon = Icons.Rounded.Timer) { mode = Mode.SYNC }
                 if (lyrics?.isSynced == true) {
@@ -161,7 +226,10 @@ fun LyricsScreen(onBack: () -> Unit) {
                     Icons.Rounded.Search, "No lyrics yet",
                     "Not every song has lyrics available. Search online, import an .lrc file, or write your own and tap-sync them.",
                 )
-            } else LyricsView(lyrics, (state.position * 1000).toLong(), accent) { player.seek(it / 1000.0) }
+            } else LyricsView(
+                lyrics, (state.position * 1000).toLong(), accent,
+                english = translation?.lines?.takeIf { showEnglish },
+            ) { player.seek(it / 1000.0) }
 
             Mode.EDIT -> LrcEditor(lyrics?.toLrc() ?: "", onSave = { save(it); mode = Mode.VIEW; status = "Saved" })
 
@@ -174,10 +242,47 @@ fun LyricsScreen(onBack: () -> Unit) {
             )
         }
     }
+
+    if (pickLanguage) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { pickLanguage = false },
+        title = { Text("Lyrics language") },
+        text = {
+            Column {
+                Text(
+                    "Translated on your phone where possible. Works best when lyrics are in the original script.",
+                    style = PhaseType.labelSmall, color = PhaseColors.Steel,
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.height(320.dp)) {
+                    items(app.phase.stem.lyrics.LyricsTranslator.PICKABLE) { code ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .clickable { pickLanguage = false; translate(code) }.padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(app.phase.stem.lyrics.LyricsTranslator.languageName(code), style = PhaseType.body, color = PhaseColors.Chrome, modifier = Modifier.weight(1f))
+                            Text(
+                                if (translator.onDevice(code)) "ON PHONE" else "ONLINE",
+                                style = PhaseType.labelSmall,
+                                color = if (translator.onDevice(code)) PhaseColors.Ok else PhaseColors.Steel,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { pickLanguage = false }) { Text("Close") } },
+    )
 }
 
 @Composable
-private fun LyricsView(lyrics: Lyrics, positionMs: Long, accent: androidx.compose.ui.graphics.Color, onSeek: (Long) -> Unit) {
+private fun LyricsView(
+    lyrics: Lyrics,
+    positionMs: Long,
+    accent: androidx.compose.ui.graphics.Color,
+    english: List<String>? = null,
+    onSeek: (Long) -> Unit,
+) {
     val listState = rememberLazyListState()
     val active = lyrics.activeIndex(positionMs)
     var lastUserScroll by remember { mutableLongStateOf(0L) }
@@ -219,12 +324,21 @@ private fun LyricsView(lyrics: Lyrics, positionMs: Long, accent: androidx.compos
                     Box(Modifier.width(3.dp).height(26.dp).background(accent, RoundedCornerShape(2.dp)))
                     Spacer(Modifier.width(10.dp))
                 }
-                Text(
-                    line.text.ifBlank { "♪" },
-                    style = PhaseType.title.copy(fontSize = 22.sp, fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold, lineHeight = 28.sp),
-                    color = color,
-                    modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) },
-                )
+                Column(Modifier.graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) }) {
+                    Text(
+                        line.text.ifBlank { "♪" },
+                        style = PhaseType.title.copy(fontSize = 22.sp, fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold, lineHeight = 28.sp),
+                        color = color,
+                    )
+                    english?.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { en ->
+                        Text(
+                            en,
+                            style = PhaseType.body.copy(fontSize = 15.sp, lineHeight = 20.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                            color = if (isActive) accent else color.copy(alpha = 0.85f),
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
             }
         }
         item { Spacer(Modifier.height(240.dp)) }

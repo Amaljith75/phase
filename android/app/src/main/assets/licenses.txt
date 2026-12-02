@@ -10,6 +10,8 @@ Phase is built with the following open-source software. Thank you to their autho
 • OkHttp & Okio — Square, Inc. — Apache License 2.0
 • LAME 3.100 MP3 encoder — The LAME Project — GNU Lesser General Public License 2 (see below)
 • Lyrics lookup by LRCLIB (lrclib.net)
+• Lyrics translation: Google ML Kit (on-device; ML Kit Terms of Service, https://developers.google.com/ml-kit/terms)
+  and, for languages not available on the device, MyMemory by Translated (mymemory.translated.net)
 
 ================================================================
 Demucs

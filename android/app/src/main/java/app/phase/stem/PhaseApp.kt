@@ -1,5 +1,6 @@
 package app.phase.stem
 
+import app.phase.stem.lyrics.LyricsTranslator
 import app.phase.stem.data.PlaylistEntity
 import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -41,6 +42,7 @@ class AppGraph(val app: Application) {
     val player = PlayerController(app, db, storage, settings, scope)
     val importer = TrackImporter(app, db, storage, settings, scope)
     val lyricsProviders: List<LyricsProvider> = listOf(LrcLibProvider(http))
+    val lyricsTranslator = LyricsTranslator(http)
 
     private val onDeviceProvider by lazy { OnDeviceSeparationProvider(app) }
 

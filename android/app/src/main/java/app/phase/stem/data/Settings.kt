@@ -41,6 +41,8 @@ data class AppSettings(
     /** Play queue repeat: OFF, ALL, ONE. */
     val repeat: String = "OFF",
     val onlineLyrics: Boolean = true,
+    /** Translate lyrics online for languages the phone can't do offline (e.g. Malayalam). */
+    val onlineTranslate: Boolean = true,
     val keepScreenOn: Boolean = true,
     val uiAccent: Long = 0xFFEDEDF2,
     val uiBackground: String = "CARBON",
@@ -99,6 +101,7 @@ class SettingsStore(context: Context) {
             shuffle = prefs.getBoolean("shuffle", d.shuffle),
             repeat = prefs.getString("repeat", d.repeat)!!,
             onlineLyrics = prefs.getBoolean("onlineLyrics", d.onlineLyrics),
+            onlineTranslate = prefs.getBoolean("onlineTranslate", d.onlineTranslate),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
             uiAccent = prefs.getLong("uiAccent", d.uiAccent),
             uiBackground = prefs.getString("uiBackground", d.uiBackground)!!,
@@ -128,6 +131,7 @@ class SettingsStore(context: Context) {
             .putString("repeat", s.repeat)
             .putString("recordFormat", s.recordFormat)
             .putBoolean("onlineLyrics", s.onlineLyrics)
+            .putBoolean("onlineTranslate", s.onlineTranslate)
             .putBoolean("keepScreenOn", s.keepScreenOn)
             .putLong("uiAccent", s.uiAccent)
             .putString("uiBackground", s.uiBackground)

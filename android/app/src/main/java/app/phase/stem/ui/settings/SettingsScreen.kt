@@ -205,6 +205,10 @@ fun SettingsScreen(contentPadding: PaddingValues, onLicenses: () -> Unit = {}) {
                 Toggle("Online lyrics lookup (LRCLIB)", s.onlineLyrics, "Sends the song title, artist and duration to lrclib.net when you tap Find online.") { v ->
                     store.update { it.copy(onlineLyrics = v) }
                 }
+                Toggle(
+                    "Online lyrics translation", s.onlineTranslate,
+                    "Most languages (Tamil, Hindi, Telugu, Kannada…) translate on the phone. Others, like Malayalam, send the lyric lines to the MyMemory translation service.",
+                ) { v -> store.update { it.copy(onlineTranslate = v) } }
             }
         }
         // -------------------------------------------------- storage
