@@ -1,4 +1,4 @@
-## Phase 0.9.0
+## Phase 0.9.1
 
 **Install:** `Phase-*-arm64-v8a.apk` for almost every phone (`armeabi-v7a` for
 older 32-bit phones). Installs over the previous version; your library, stems,
@@ -12,8 +12,7 @@ mashups and mixes are kept.
   ⋮ menu, the player menu or the playlist's **Add** button; reorder and remove
   songs; play or shuffle a whole playlist.
 - **Player:** previous / play / next, **shuffle** and **repeat** (all / one)
-  under the performance panel. When a song ends the next one plays
-  automatically. Shows where you are playing from (All songs, a playlist,
-  search results…).
+  under the performance panel, with the song number (e.g. 3 / 24). When a
+  song ends the next one plays automatically.
 - Next/previous also work from the notification, lock screen, headphones and
   the mini player.

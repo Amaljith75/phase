@@ -551,9 +551,9 @@ private fun QueueControls(playing: Boolean) {
     val q by player.queue.collectAsState()
     val haptics = rememberHaptics()
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        if (q.name.isNotBlank() && q.ids.size > 1) {
+        if (q.ids.size > 1 && q.pos >= 0) {
             Text(
-                "PLAYING FROM ${q.name.uppercase()} · ${q.pos + 1}/${q.ids.size}", style = PhaseType.labelSmall, color = PhaseColors.Steel,
+                "${q.pos + 1} / ${q.ids.size}", style = PhaseType.labelSmall, color = PhaseColors.Steel,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
             )
         }
