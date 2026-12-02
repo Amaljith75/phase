@@ -132,10 +132,17 @@ every time — that is why the key lives in GitHub Secrets.
 
 ## 8. Licences and legal
 
-* All bundled components are under permissive licences (MIT, Apache-2.0)
-  that allow paid, closed-source apps; their notices are shown in the app
-  (Settings → About → Open-source licences). The LGPL MP3 encoder used in
-  early versions has been removed; exports are WAV or M4A (AAC).
+* All bundled components except LAME are under permissive licences
+  (MIT, Apache-2.0) that allow paid, closed-source apps; their notices are
+  shown in the app (Settings → About → Open-source licences).
+* **LAME (MP3 encoder) is LGPL.** A paid, closed-source app may use it as
+  long as: it stays a separate, dynamically linked library
+  (`libmp3lame.so`, built from the unmodified source in
+  `android/app/src/main/cpp/third_party/lame-3.100`); the licence text and a
+  pointer to the source are in the app (done); and your terms do not forbid
+  users from replacing that library or reverse engineering *it* for that
+  purpose. Do not add a blanket "no reverse engineering" clause to the store
+  listing or EULA. If you ever modify LAME, publish those changes.
 * Demucs' code and weights are MIT-licensed, but the model was trained on
   research datasets (MUSDB18-HQ) that carry their own terms. If you plan
   significant commercial sales, get a quick opinion from a lawyer on using

@@ -124,9 +124,11 @@ fun SettingsScreen(contentPadding: PaddingValues, onLicenses: () -> Unit = {}) {
                     store.update { it.copy(lowLatency = v) }
                     graph.player.restartOutput()
                 }
-                Choice("Export format", s.exportFormat, listOf("wav" to "WAV (lossless)", "m4a" to "M4A / AAC")) { v -> store.update { it.copy(exportFormat = v) } }
-                Choice("M4A quality", s.mp3Bitrate.toString(), listOf("128", "192", "256", "320").map { it to "$it kbps" }) { v -> store.update { it.copy(mp3Bitrate = v.toInt()) } }
-                Choice("Live recording format", s.recordFormat, listOf("wav" to "WAV", "m4a" to "M4A / AAC")) { v -> store.update { it.copy(recordFormat = v) } }
+                Choice("Save format", s.exportFormat, listOf("mp3" to "MP3", "m4a" to "AAC (M4A)", "wav" to "WAV 16-bit", "wav24" to "WAV 24-bit")) { v -> store.update { it.copy(exportFormat = v) } }
+                Choice("MP3 quality", s.mp3Bitrate.toString(), listOf("192" to "192 kbps", "256" to "256 kbps", "320" to "320 kbps", "0" to "Best (VBR V0)")) { v -> store.update { it.copy(mp3Bitrate = v.toInt()) } }
+                Choice("AAC quality", s.aacBitrate.toString(), listOf("128", "192", "256", "320").map { it to "$it kbps" }) { v -> store.update { it.copy(aacBitrate = v.toInt()) } }
+                Choice("Saved song sound", s.exportSound, listOf("original" to "Original", "enhanced" to "Enhanced (streaming)", "loud" to "Loud (club)")) { v -> store.update { it.copy(exportSound = v) } }
+                Choice("Live recording format", s.recordFormat, listOf("wav" to "WAV", "mp3" to "MP3", "m4a" to "AAC (M4A)")) { v -> store.update { it.copy(recordFormat = v) } }
             }
         }
         // -------------------------------------------------- gestures

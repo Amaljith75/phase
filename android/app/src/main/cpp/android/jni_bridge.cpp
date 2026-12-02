@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Exporter.h"
+#include "Mastering.h"
 #include "OboeHost.h"
 #include "StemEngine.h"
 
@@ -23,6 +24,7 @@ OboeHost& host() {
 }
 std::atomic<float> gExportProgress{0};
 std::atomic<bool> gExportCancel{false};
+std::atomic<float> gMasterProgress{0};
 std::string gLastError;
 
 std::string str(JNIEnv* env, jstring s) {
@@ -120,6 +122,22 @@ JNI(jboolean, nExport)(JNIEnv* env, jobject, jstring path, jstring format, jint 
 }
 JNI(jfloat, nExportProgress)(JNIEnv*, jobject) { return gExportProgress.load(); }
 JNI(void, nCancelExport)(JNIEnv*, jobject) { gExportCancel.store(true); }
+
+// Mastering + final encode of a rendered WAV. targetLufs NaN = keep level.
+JNI(jboolean, nMaster)(JNIEnv* env, jobject, jstring in, jstring out, jstring format, jint kbps, jdouble targetLufs,
+                       jfloat ceilingDb, jstring title, jstring artist, jboolean resetCancel) {
+    if (resetCancel) gExportCancel.store(false);
+    MasterOptions o;
+    o.targetLufs = targetLufs;
+    o.ceilingDb = ceilingDb;
+    o.title = str(env, title);
+    o.artist = str(env, artist);
+    std::string err;
+    bool ok = masterFile(str(env, in), str(env, out), str(env, format), kbps, o, gMasterProgress, gExportCancel, &err);
+    if (!ok) gLastError = err;
+    return ok;
+}
+JNI(jfloat, nMasterProgress)(JNIEnv*, jobject) { return gMasterProgress.load(); }
 
 // ---- mashup decks & performance -------------------------------------------
 // paths: all files, deck by deck; counts[d] = files in deck d; rates[d] = its rate.

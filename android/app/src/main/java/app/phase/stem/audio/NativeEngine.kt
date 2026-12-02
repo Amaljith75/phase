@@ -77,5 +77,12 @@ object NativeEngine {
     /** Blocking offline render of the current mix. Call from a worker thread. */
     external fun nExport(path: String, format: String, kbps: Int, startSec: Double, endSec: Double, tail: Boolean): Boolean
     external fun nExportProgress(): Float
+
+    /** Masters a rendered WAV (loudness, true-peak limit) and encodes it: "wav", "wav24", "wavf", "mp3". */
+    external fun nMaster(
+        inPath: String, outPath: String, format: String, kbps: Int, targetLufs: Double, ceilingDb: Float,
+        title: String, artist: String, resetCancel: Boolean,
+    ): Boolean
+    external fun nMasterProgress(): Float
     external fun nCancelExport()
 }

@@ -29,8 +29,13 @@ data class AppSettings(
     val longPress: GestureAction = GestureAction.OPEN_EFFECTS,
     val verticalVolume: Boolean = true,
     val stemColors: List<Long> = DEFAULT_STEM_COLORS,
-    val exportFormat: String = "wav",
-    val mp3Bitrate: Int = 256,
+    /** Save format: "mp3", "m4a" (AAC), "wav" (16-bit), "wav24". */
+    val exportFormat: String = "mp3",
+    /** MP3 bitrate in kbps; 0 = VBR V0 (best). */
+    val mp3Bitrate: Int = 320,
+    val aacBitrate: Int = 256,
+    /** Final master: "original", "enhanced" (streaming loudness), "loud" (club). */
+    val exportSound: String = "enhanced",
     val recordFormat: String = "wav",
     val onlineLyrics: Boolean = true,
     val keepScreenOn: Boolean = true,
@@ -83,9 +88,11 @@ class SettingsStore(context: Context) {
             verticalVolume = prefs.getBoolean("verticalVolume", d.verticalVolume),
             stemColors = prefs.getString("stemColors", null)?.split(",")?.mapNotNull { it.toLongOrNull() }
                 ?.takeIf { it.size == 4 } ?: d.stemColors,
-            exportFormat = prefs.getString("exportFormat", d.exportFormat)!!.let { if (it == "mp3") "m4a" else it },
-            mp3Bitrate = prefs.getInt("mp3Bitrate", d.mp3Bitrate),
-            recordFormat = prefs.getString("recordFormat", d.recordFormat)!!.let { if (it == "mp3") "m4a" else it },
+            exportFormat = prefs.getString("exportFormat2", d.exportFormat)!!,
+            mp3Bitrate = prefs.getInt("mp3Bitrate2", d.mp3Bitrate),
+            aacBitrate = prefs.getInt("aacBitrate", prefs.getInt("mp3Bitrate", d.aacBitrate)),
+            exportSound = prefs.getString("exportSound", d.exportSound)!!,
+            recordFormat = prefs.getString("recordFormat", d.recordFormat)!!,
             onlineLyrics = prefs.getBoolean("onlineLyrics", d.onlineLyrics),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
             uiAccent = prefs.getLong("uiAccent", d.uiAccent),
@@ -108,8 +115,10 @@ class SettingsStore(context: Context) {
             .putString("longPress", s.longPress.name)
             .putBoolean("verticalVolume", s.verticalVolume)
             .putString("stemColors", s.stemColors.joinToString(","))
-            .putString("exportFormat", s.exportFormat)
-            .putInt("mp3Bitrate", s.mp3Bitrate)
+            .putString("exportFormat2", s.exportFormat)
+            .putInt("mp3Bitrate2", s.mp3Bitrate)
+            .putInt("aacBitrate", s.aacBitrate)
+            .putString("exportSound", s.exportSound)
             .putString("recordFormat", s.recordFormat)
             .putBoolean("onlineLyrics", s.onlineLyrics)
             .putBoolean("keepScreenOn", s.keepScreenOn)

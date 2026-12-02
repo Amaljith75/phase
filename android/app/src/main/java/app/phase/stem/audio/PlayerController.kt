@@ -521,8 +521,9 @@ class PlayerController(
 
     private fun outName(t: TrackEntity, suffix: String, ext: String): File {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val safe = (_state.value.mashup?.name ?: t.title).replace(Regex("[^A-Za-z0-9 _.-]"), "").trim().take(40).ifBlank { "track" }
-        return File(storage.exportsDir, "$safe - $suffix $stamp.$ext")
+        fun clean(x: String) = x.replace(Regex("[^\\p{L}\\p{N} _.()+-]"), " ").replace(Regex("\\s+"), " ").trim()
+        val safe = clean(_state.value.mashup?.name ?: t.title).take(40).ifBlank { "track" }
+        return File(storage.exportsDir, "$safe - ${clean(suffix).take(60)} $stamp.$ext")
     }
 
     fun startRecording() {
@@ -543,15 +544,24 @@ class PlayerController(
     private var pendingRecording: File? = null
     private var pendingFormat = "wav"
 
-    /** Engine output is WAV; encode to M4A (AAC) when asked. Falls back to WAV on failure. */
-    private fun finishFormat(wav: File, format: String): File {
-        if (format != "m4a") return wav
-        val m4a = File(wav.parentFile, wav.nameWithoutExtension + ".m4a")
+    /**
+     * Live recordings are captured as WAV; encode to MP3 or M4A when asked
+     * (level untouched, only a safety limiter against overs). Falls back to
+     * the WAV on failure.
+     */
+    private fun finishFormat(wav: File, format: String, title: String): File {
+        val out = File(wav.parentFile, wav.nameWithoutExtension + "." + format)
         return runCatching {
-            app.phase.stem.export.AacEncoder.wavToM4a(wav, m4a, settings.current.mp3Bitrate)
+            when (format) {
+                "mp3" -> check(NativeEngine.nMaster(wav.path, out.path, "mp3", settings.current.mp3Bitrate, Double.NaN, -0.3f, title, ARTIST, true)) {
+                    NativeEngine.nLastError()
+                }
+                "m4a" -> app.phase.stem.export.AacEncoder.wavToM4a(wav, out, settings.current.aacBitrate)
+                else -> return wav
+            }
             wav.delete()
-            m4a
-        }.getOrElse { wav }
+            out
+        }.getOrElse { out.delete(); wav }
     }
 
     fun stopRecording() {
@@ -567,7 +577,7 @@ class PlayerController(
         val title = "${_state.value.title ?: "Recording"} · live take"
         val fmt = pendingFormat
         scope.launch(Dispatchers.IO) {
-            val out = finishFormat(f, fmt)
+            val out = finishFormat(f, fmt, title)
             db.exports().insert(
                 ExportEntity(
                     UUID.randomUUID().toString(), t?.id, title, out.absolutePath,
@@ -578,39 +588,90 @@ class PlayerController(
         _state.update { it.copy(message = "Recording saved (%.1f s)".format(secs)) }
     }
 
-    /** Offline render of the current mix (same DSP as playback). */
-    fun export(format: String = settings.current.exportFormat, loopOnly: Boolean = false, onDone: (ExportEntity?) -> Unit = {}) {
+    /** How a saved song is finished. */
+    enum class SaveSound(val key: String, val label: String, val targetLufs: Double, val ceilingDb: Float) {
+        ORIGINAL("original", "ORIGINAL", Double.NaN, -0.3f),
+        ENHANCED("enhanced", "ENHANCED", -14.0, -1f), // streaming loudness, -1 dB true peak
+        LOUD("loud", "LOUD", -9.0, -1f);               // club / car loudness
+
+        companion object {
+            fun of(key: String) = entries.firstOrNull { it.key == key } ?: ENHANCED
+        }
+    }
+
+    /**
+     * Saves the whole song as you hear it (stems, modes, effects, speed):
+     * renders offline in 32-bit float through the playback engine, masters it
+     * (loudness + true-peak limiter) and encodes [format]: "mp3", "m4a",
+     * "wav" (16-bit) or "wav24".
+     */
+    fun export(
+        format: String = settings.current.exportFormat,
+        loopOnly: Boolean = false,
+        sound: SaveSound = SaveSound.of(settings.current.exportSound),
+        name: String? = null,
+        onDone: (ExportEntity?) -> Unit = {},
+    ) {
         val t = _state.value.track ?: return
         if (_state.value.exportProgress != null) return
         val m = _mix.value
-        val f = outName(t, "mix", "wav")
+        val title = name?.takeIf { it.isNotBlank() }
+            ?: _state.value.mashup?.let { "${it.name} · mashup" }
+            ?: "${t.title} · ${_state.value.projectName ?: "remix"}"
+        val ext = when (format) { "m4a" -> "m4a"; "mp3" -> "mp3"; else -> "wav" }
+        val out = name?.takeIf { it.isNotBlank() }?.let { n ->
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            File(storage.exportsDir, n.replace(Regex("[^\\p{L}\\p{N} _.()+-]"), " ").replace(Regex("\\s+"), " ").trim().take(80) + " $stamp.$ext")
+        } ?: outName(t, "mix", ext)
+        val render = File(context.cacheDir, "render-${System.nanoTime()}.wav")
+        val pcm16 = File(context.cacheDir, "master-${System.nanoTime()}.wav")
         val (a, b) = if (loopOnly && m.loopOn) m.loopA to m.loopB else 0.0 to -1.0
         _state.update { it.copy(exportProgress = 0f) }
         scope.launch {
+            var stage = 0
+            var aac = 0f
             val poll = launch {
                 while (isActive) {
-                    _state.update { it.copy(exportProgress = NativeEngine.nExportProgress()) }
+                    val p = when (stage) {
+                        0 -> 0.7f * NativeEngine.nExportProgress()
+                        1 -> 0.7f + (if (format == "m4a") 0.15f else 0.3f) * NativeEngine.nMasterProgress()
+                        else -> 0.85f + 0.15f * aac
+                    }
+                    _state.update { it.copy(exportProgress = p.coerceIn(0f, 1f)) }
                     delay(100)
                 }
             }
             val ok = withContext(Dispatchers.Default) {
-                NativeEngine.nExport(f.absolutePath, "wav", 0, a, b, true)
+                runCatching {
+                    check(NativeEngine.nExport(render.absolutePath, "wavf", 0, a, b, true))
+                    stage = 1
+                    if (format == "m4a") {
+                        check(NativeEngine.nMaster(render.path, pcm16.path, "wav", 0, sound.targetLufs, sound.ceilingDb, title, ARTIST, false))
+                        stage = 2
+                        app.phase.stem.export.AacEncoder.wavToM4a(pcm16, out, settings.current.aacBitrate) { aac = it }
+                    } else {
+                        val kbps = if (format == "mp3") settings.current.mp3Bitrate else 0
+                        check(NativeEngine.nMaster(render.path, out.path, format, kbps, sound.targetLufs, sound.ceilingDb, title, ARTIST, false))
+                    }
+                    true
+                }.getOrElse { false }
             }
-            val outFile = if (ok) withContext(Dispatchers.IO) { finishFormat(f, format) } else f
             poll.cancel()
+            render.delete()
+            pcm16.delete()
             var entity: ExportEntity? = null
-            if (ok) {
+            if (ok && out.exists()) {
                 val durMs = (((if (b > a) b - a else _state.value.duration)) / m.speed * 1000).toLong()
                 entity = ExportEntity(
-                    UUID.randomUUID().toString(), t.id,
-                    _state.value.mashup?.let { "${it.name} · mashup" } ?: "${t.title} · ${_state.value.projectName ?: "remix"}",
-                    outFile.absolutePath, outFile.extension, "export", durMs, outFile.length(), System.currentTimeMillis(),
+                    UUID.randomUUID().toString(), t.id, title,
+                    out.absolutePath, out.extension, "export", durMs, out.length(), System.currentTimeMillis(),
                 )
                 withContext(Dispatchers.IO) { db.exports().insert(entity) }
-                _state.update { it.copy(exportProgress = null, message = "Exported ${outFile.name}") }
+                _state.update { it.copy(exportProgress = null, message = "Saved ${out.name}") }
             } else {
+                out.delete()
                 val err = NativeEngine.nLastError()
-                _state.update { it.copy(exportProgress = null, error = if (err == "cancelled") null else "Export failed: $err") }
+                _state.update { it.copy(exportProgress = null, error = if (err == "cancelled") null else "Save failed: $err") }
             }
             onDone(entity)
         }
@@ -658,3 +719,5 @@ class PlayerController(
         noisyRegistered = true
     }
 }
+
+private const val ARTIST = "PHASE"

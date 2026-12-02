@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Lyrics
@@ -81,6 +82,11 @@ import app.phase.stem.audio.Bus
 import app.phase.stem.audio.NativeEngine
 import app.phase.stem.audio.Param
 import app.phase.stem.audio.QuickMode
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import app.phase.stem.audio.PlayerController
+import app.phase.stem.audio.SoundMode
 import app.phase.stem.data.GestureAction
 import app.phase.stem.data.TrackStatus
 import app.phase.stem.export.ExportActions
@@ -162,7 +168,7 @@ fun PlayerScreen(onBack: () -> Unit, onLyrics: () -> Unit, onEffects: (Bus) -> U
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Save as project") }, onClick = { menu = false; showSaveProject = true })
                     DropdownMenuItem(text = { Text("Mix presets") }, onClick = { menu = false; showPresets = true })
-                    DropdownMenuItem(text = { Text("Export mix") }, onClick = { menu = false; showExport = true })
+                    DropdownMenuItem(text = { Text("Save song") }, onClick = { menu = false; showExport = true })
                     DropdownMenuItem(text = { Text("Reset all stems") }, onClick = {
                         menu = false
                         Bus.entries.forEach { player.resetBus(it) }
@@ -264,7 +270,7 @@ fun PlayerScreen(onBack: () -> Unit, onLyrics: () -> Unit, onEffects: (Bus) -> U
             HardwareKey("LYRICS", Modifier.weight(1f), icon = Icons.Rounded.Lyrics, compact = true) { onLyrics() }
             HardwareKey("FX", Modifier.weight(1f), icon = Icons.Rounded.Tune, compact = true) { onEffects(if (state.stemMode) Bus.VOCALS else Bus.MASTER) }
             HardwareKey("MASHUP", Modifier.weight(1f), icon = Icons.Rounded.Layers, compact = true, active = state.mashup != null) { onMashup() }
-            HardwareKey("EXPORT", Modifier.weight(1f), icon = Icons.Rounded.IosShare, compact = true) { showExport = true }
+            HardwareKey("SAVE", Modifier.weight(1f), icon = Icons.Rounded.SaveAlt, compact = true, active = true) { showExport = true }
         }
     }
 
@@ -356,27 +362,84 @@ private fun SpeedDialog(speed: Float, keepPitch: Boolean, onSpeed: (Float) -> Un
     )
 }
 
+/** Save the full song as heard — stem mode, sound mode, effects, speed — as MP3/AAC/WAV. */
 @Composable
 private fun ExportDialog(onDismiss: () -> Unit) {
     val graph = LocalGraph.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by graph.player.state.collectAsState()
     val mix by graph.player.mix.collectAsState()
-    var format by remember { mutableStateOf(graph.settings.current.exportFormat) }
+    val settings = graph.settings.current
+    var format by remember { mutableStateOf(settings.exportFormat) }
+    var mp3Kbps by remember { mutableIntStateOf(settings.mp3Bitrate) }
+    var aacKbps by remember { mutableIntStateOf(settings.aacBitrate) }
+    var sound by remember { mutableStateOf(PlayerController.SaveSound.of(settings.exportSound)) }
     var loopOnly by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf<app.phase.stem.data.ExportEntity?>(null) }
+    var savedTo by remember { mutableStateOf<String?>(null) }
+    // What is being saved, e.g. "ACAPELLA · SLOWED + REVERB".
+    val modes = listOfNotNull(
+        state.mashup?.let { "MASHUP" },
+        QuickMode.detect(mix)?.takeIf { it != QuickMode.ALL }?.label ?: if (QuickMode.detect(mix) == null) "CUSTOM STEMS" else null,
+        SoundMode.detect(mix)?.takeIf { it != SoundMode.ORIGINAL }?.label
+            ?: if (SoundMode.detect(mix) == null) (if (mix.speed != 1f) "SPEED %.2fx".format(mix.speed) else "FX") else null,
+    )
+    val baseTitle = state.mashup?.name ?: state.title ?: "Song"
+    var name by remember { mutableStateOf(if (modes.isEmpty()) baseTitle else "$baseTitle (${modes.joinToString(" + ") { it.lowercase() }})") }
     val busy = state.exportProgress != null
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Export mix") },
+        title = { Text("Save song") },
         text = {
-            Column {
-                Text("Rendered offline through the same engine and effects you hear.", style = PhaseType.labelSmall, color = PhaseColors.Steel)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    if (modes.isEmpty()) "The full song, exactly as you hear it." else "The full song as you hear it: ${modes.joinToString(" · ")}",
+                    style = PhaseType.labelSmall, color = PhaseColors.Steel,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(name, { name = it.take(80) }, singleLine = true, label = { Text("Name") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HardwareKey("WAV", active = format == "wav", enabled = !busy) { format = "wav" }
-                    HardwareKey("M4A ${graph.settings.current.mp3Bitrate}k", active = format == "m4a", enabled = !busy) { format = "m4a" }
+                Text("FORMAT", style = PhaseType.labelSmall, color = PhaseColors.Steel)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("mp3" to "MP3", "m4a" to "AAC", "wav" to "WAV", "wav24" to "WAV 24").forEach { (k, l) ->
+                        HardwareKey(l, Modifier.weight(1f), compact = true, active = format == k, enabled = !busy) { format = k }
+                    }
                 }
+                Spacer(Modifier.height(10.dp))
+                Text("QUALITY", style = PhaseType.labelSmall, color = PhaseColors.Steel)
+                Spacer(Modifier.height(4.dp))
+                when (format) {
+                    "mp3" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(192 to "192k", 256 to "256k", 320 to "320k", 0 to "BEST VBR").forEach { (k, l) ->
+                            HardwareKey(l, Modifier.weight(1f), compact = true, active = mp3Kbps == k, enabled = !busy) { mp3Kbps = k }
+                        }
+                    }
+                    "m4a" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(128, 192, 256, 320).forEach { k ->
+                            HardwareKey("${k}k", Modifier.weight(1f), compact = true, active = aacKbps == k, enabled = !busy) { aacKbps = k }
+                        }
+                    }
+                    "wav" -> Text("Lossless · 16-bit (CD quality)", style = PhaseType.body, color = PhaseColors.Mist)
+                    else -> Text("Lossless · 24-bit (studio master)", style = PhaseType.body, color = PhaseColors.Mist)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("SOUND", style = PhaseType.labelSmall, color = PhaseColors.Steel)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PlayerController.SaveSound.entries.forEach { s ->
+                        HardwareKey(s.label, Modifier.weight(1f), compact = true, active = sound == s, enabled = !busy) { sound = s }
+                    }
+                }
+                Text(
+                    when (sound) {
+                        PlayerController.SaveSound.ORIGINAL -> "Your mix level, protected from clipping."
+                        PlayerController.SaveSound.ENHANCED -> "Mastered to streaming loudness (−14 LUFS) with a clean −1 dB peak limit."
+                        PlayerController.SaveSound.LOUD -> "Extra loud for clubs and cars (−9 LUFS), peak limited."
+                    },
+                    style = PhaseType.labelSmall, color = PhaseColors.Steel, modifier = Modifier.padding(top = 4.dp),
+                )
                 if (mix.loopOn) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                         Text("Loop region only", style = PhaseType.body, modifier = Modifier.weight(1f))
@@ -386,22 +449,35 @@ private fun ExportDialog(onDismiss: () -> Unit) {
                 state.exportProgress?.let {
                     Spacer(Modifier.height(12.dp))
                     LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = PhaseColors.Chrome)
-                    Text("Rendering ${(it * 100).toInt()}%", style = PhaseType.labelSmall, color = PhaseColors.Steel)
+                    Text(if (it < 0.7f) "Rendering ${(it * 100).toInt()}%" else "Mastering & encoding ${(it * 100).toInt()}%", style = PhaseType.labelSmall, color = PhaseColors.Steel)
                 }
                 done?.let { e ->
                     Spacer(Modifier.height(12.dp))
-                    Text("Saved: ${java.io.File(e.path).name}", style = PhaseType.labelSmall, color = PhaseColors.Ok)
+                    Text("Saved in Library: ${java.io.File(e.path).name}", style = PhaseType.labelSmall, color = PhaseColors.Ok)
+                    savedTo?.let { Text(it, style = PhaseType.labelSmall, color = PhaseColors.Ok) }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HardwareKey("SAVE TO PHONE", Modifier.weight(1f), compact = true, enabled = savedTo == null) {
+                            scope.launch {
+                                savedTo = runCatching { "Saved to " + ExportActions.saveToMusic(context, e) }.getOrElse { it.message ?: "Could not save" }
+                            }
+                        }
+                        HardwareKey("SHARE", Modifier.weight(1f), compact = true) { ExportActions.share(context, e) }
+                    }
                 }
             }
         },
         confirmButton = {
             when {
                 busy -> TextButton(onClick = { graph.player.cancelExport() }) { Text("Cancel") }
-                done != null -> TextButton(onClick = { ExportActions.share(context, done!!) }) { Text("Share") }
-                else -> TextButton(onClick = { graph.player.export(format, loopOnly) { done = it } }) { Text("Render") }
+                done != null -> TextButton(onClick = onDismiss) { Text("Done") }
+                else -> TextButton(onClick = {
+                    graph.settings.update { it.copy(exportFormat = format, mp3Bitrate = mp3Kbps, aacBitrate = aacKbps, exportSound = sound.key) }
+                    graph.player.export(format, loopOnly, sound, name) { done = it }
+                }) { Text("Save") }
             }
         },
-        dismissButton = { if (!busy) TextButton(onClick = onDismiss) { Text(if (done != null) "Close" else "Cancel") } },
+        dismissButton = { if (!busy && done == null) TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

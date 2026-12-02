@@ -1,15 +1,19 @@
-## Phase 0.7.0
+## Phase 0.8.0
 
 **Install:** `Phase-*-arm64-v8a.apk` for almost every phone (`armeabi-v7a` for
 older 32-bit phones). Installs over the previous version; your library, stems
 and mashups are kept.
 
-### Mashup
-- **Smooth song bars:** clips slide under your finger while you drag, with an
-  outline showing where they will snap. Bigger, easier trim handles; trimming
-  the start keeps the rest of the song exactly in place.
-- **Stem modes per song:** ALL · NO VOX · ACAPELLA · RHYTHM above each song's
-  pads. Put one song's acapella over another song's rhythm in one tap.
-- **▶ ALL:** plays every song together in sync; if only one is playing, the
-  others come in on the next beat. Tap again to pause all. ⏮ jumps to the start.
-- **Fixed:** the second song's stem pads sometimes controlled the first song.
+### New: Save song
+- **SAVE** button on the player: saves the whole song exactly as you hear it,
+  with your stem mode (No vox, Acapella, Rhythm…), sound mode (Slowed + reverb,
+  Lo-fi, Sped up, Club…), effects and speed.
+- **Formats:** MP3 (192/256/320 kbps or best VBR), AAC, WAV 16-bit, WAV 24-bit.
+- **Better sound:** rendered in 32-bit float, then mastered: **Enhanced**
+  (streaming loudness, −14 LUFS), **Loud** (club, −9 LUFS) or **Original**,
+  always with a clean −1 dB true-peak limit so nothing clips.
+- **Save to phone** (Music/Phase) or **Share** straight from the dialog.
+
+### Recording
+- Live recordings can now be saved as **MP3** (Settings → Live recording format),
+  as well as WAV or AAC.

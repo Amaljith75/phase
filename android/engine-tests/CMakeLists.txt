@@ -14,7 +14,19 @@ add_executable(engine_test
   ${CPP}/engine/PcmSource.cpp
   ${CPP}/engine/Recorder.cpp
   ${CPP}/engine/AudioWriters.cpp
-  ${CPP}/engine/Exporter.cpp)
+  ${CPP}/engine/Exporter.cpp
+  ${CPP}/engine/Mastering.cpp
+  ${CPP}/engine/Mp3Writer.cpp)
 target_include_directories(engine_test PRIVATE ${CPP}/engine)
+
+set(LAME_DIR ${CPP}/third_party/lame-3.100)
+file(GLOB LAME_SOURCES ${LAME_DIR}/libmp3lame/*.c)
+add_library(mp3lame SHARED ${LAME_SOURCES})
+target_include_directories(mp3lame PUBLIC ${LAME_DIR}/include PRIVATE ${LAME_DIR}/libmp3lame)
+target_compile_definitions(mp3lame PRIVATE STDC_HEADERS HAVE_STDINT_H HAVE_INTTYPES_H HAVE_LIMITS_H ieee754_float32_t=float)
+target_compile_options(mp3lame PRIVATE -O2 -w)
+target_link_libraries(mp3lame m)
+target_compile_definitions(engine_test PRIVATE PHASE_WITH_LAME)
+target_link_libraries(engine_test mp3lame)
 target_compile_options(engine_test PRIVATE -Wall -Wextra -O2)
 target_link_libraries(engine_test pthread m)

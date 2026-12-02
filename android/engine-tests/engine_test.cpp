@@ -8,7 +8,9 @@
 #include <string>
 #include <vector>
 
+#include "AudioWriters.h"
 #include "Exporter.h"
+#include "Mastering.h"
 #include "StemEngine.h"
 
 using namespace phase;
@@ -474,6 +476,122 @@ int main() {
         for (size_t i = 0; i < n; ++i) maxErr = std::max(maxErr, std::fabs(pcm[i] / 32767.0 - ref[i]));
         std::printf("    mashup export vs live max diff %.6f\n", maxErr);
         CHECK(maxErr < 3e-4, "mashup export matches playback");
+    }
+
+    // ------------------------------------------------------- mastering --
+    std::printf("[master] loudness meter (EBU Tech 3341 case 1)\n");
+    {
+        const int fs = 48000;
+        LoudnessMeter m(fs);
+        std::vector<float> buf(fs * 2);
+        const float amp = std::pow(10.f, -23.f / 20.f);
+        for (int sec = 0; sec < 20; ++sec) {
+            for (int i = 0; i < fs; ++i) {
+                float v = amp * (float)std::sin(2 * M_PI * 1000.0 * (sec * fs + i) / fs);
+                buf[2 * i] = v;
+                buf[2 * i + 1] = v;
+            }
+            m.add(buf.data(), fs);
+        }
+        std::printf("    1 kHz stereo sine at -23 dBFS reads %.2f LUFS\n", m.integrated());
+        CHECK(std::fabs(m.integrated() + 23.0) < 0.1, "sine reads -23.0 LUFS (+/-0.1)");
+        LoudnessMeter q(44100);
+        std::vector<float> zeros(44100 * 2, 0.f);
+        q.add(zeros.data(), 44100);
+        CHECK(std::isinf(q.integrated()), "silence is -inf LUFS");
+    }
+
+    std::printf("[master] true-peak limiter\n");
+    {
+        const int fs = 44100;
+        TruePeakLimiter lim(fs, -1.f);
+        std::vector<float> x(fs * 2 * 2);
+        uint32_t seed = 1;
+        auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return ((seed >> 8) / 8388608.f) - 1.f; };
+        for (size_t i = 0; i < x.size(); i += 2) {  // loud noise + 3 kHz sine bursts, peaks ~ +8 dBFS
+            float s = 1.2f * rnd() + ((i / 2) % 8000 < 2000 ? 1.4f * (float)std::sin(2 * M_PI * 3000.0 * (i / 2) / fs) : 0.f);
+            x[i] = s;
+            x[i + 1] = 0.7f * s;
+        }
+        lim.process(x.data(), (int)x.size() / 2);
+        const float ceil = std::pow(10.f, -1.f / 20.f);
+        float pk = 0;
+        for (float v : x) pk = std::max(pk, std::fabs(v));
+        std::printf("    sample peak after limiting %.4f (ceiling %.4f)\n", pk, ceil);
+        CHECK(pk <= ceil + 1e-6f, "never exceeds the ceiling");
+        // Quiet audio passes untouched (just delayed).
+        TruePeakLimiter quiet(fs, -1.f);
+        std::vector<float> y(4000 * 2), y0;
+        for (int i = 0; i < 4000; ++i) y[2 * i] = y[2 * i + 1] = 0.3f * (float)std::sin(i * 0.05);
+        y0 = y;
+        quiet.process(y.data(), 4000);
+        const int lat = quiet.latency();
+        double maxErr = 0;
+        for (int i = lat; i < 4000; ++i) maxErr = std::max(maxErr, (double)std::fabs(y[2 * i] - y0[2 * (i - lat)]));
+        CHECK(maxErr < 1e-6, "quiet audio is bit-transparent apart from delay");
+    }
+
+    std::printf("[master] normalise + encode\n");
+    {
+        const int fs = 44100;
+        const std::string src = tmpDir() + "/phase_master_src.wav";
+        {
+            WavWriter w(32);
+            std::string err;
+            w.open(src, fs, &err);
+            std::vector<float> b(fs * 2);
+            uint32_t seed = 7;
+            float lp = 0;
+            for (int sec = 0; sec < 8; ++sec) {
+                for (int i = 0; i < fs; ++i) {
+                    seed = seed * 1664525u + 1013904223u;
+                    lp += 0.1f * (((seed >> 8) / 8388608.f - 1.f) - lp);  // dull, music-like noise
+                    b[2 * i] = b[2 * i + 1] = 0.06f * lp + 0.05f * (float)std::sin(2 * M_PI * 110.0 * (sec * fs + i) / fs);
+                }
+                w.write(b.data(), fs);
+            }
+            w.close();
+        }
+        std::atomic<float> prog{0};
+        std::atomic<bool> cancel{false};
+        std::string err;
+        MasterOptions o;
+        o.targetLufs = -14.0;
+        o.ceilingDb = -1.f;
+        double before = 0;
+        const std::string out24 = tmpDir() + "/phase_master_out.wav";
+        CHECK(masterFile(src, out24, "wav24", 0, o, prog, cancel, &err, &before), "master to 24-bit WAV");
+        WavReader r;
+        CHECK(r.open(out24, &err) && r.sampleRate() == fs, "24-bit WAV reads back");
+        LoudnessMeter m(fs);
+        std::vector<float> b(4096 * 2);
+        int64_t frames = 0;
+        float pk = 0;
+        for (int n; (n = r.read(b.data(), 4096)) > 0;) {
+            m.add(b.data(), n);
+            frames += n;
+            for (int i = 0; i < n * 2; ++i) pk = std::max(pk, std::fabs(b[i]));
+        }
+        std::printf("    %.1f LUFS -> %.2f LUFS, peak %.3f, %lld frames\n", before, m.integrated(), pk, (long long)frames);
+        CHECK(std::fabs(m.integrated() + 14.0) < 0.5, "normalised to -14 LUFS");
+        CHECK(pk <= std::pow(10.f, -1.f / 20.f) + 2e-4f, "peaks under -1 dB");
+        CHECK(frames == 8 * fs, "same length as the source (limiter delay removed)");
+
+        o.title = "Phase test";
+        o.artist = "Phase";
+        const std::string mp3 = tmpDir() + "/phase_master_out.mp3";
+        CHECK(masterFile(src, mp3, "mp3", 320, o, prog, cancel, &err), "encode MP3 320 kbps");
+        std::ifstream f(mp3, std::ios::binary);
+        std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(f)), {});
+        std::printf("    MP3 %zu bytes\n", bytes.size());
+        CHECK(bytes.size() > 3 && bytes[0] == 'I' && bytes[1] == 'D' && bytes[2] == '3', "MP3 starts with ID3 tag");
+        CHECK(bytes.size() > 300000 && bytes.size() < 360000, "MP3 size matches 320 kbps x 8 s");
+        const std::string v0 = tmpDir() + "/phase_master_v0.mp3";
+        o.title.clear();
+        o.artist.clear();
+        CHECK(masterFile(src, v0, "mp3", 0, o, prog, cancel, &err), "encode MP3 VBR V0");
+        cancel.store(true);
+        CHECK(!masterFile(src, v0, "mp3", 0, o, prog, cancel, &err) && err == "cancelled", "cancel stops mastering");
     }
 
     std::printf(failures ? "\n%d FAILURE(S)\n" : "\nALL ENGINE TESTS PASSED\n", failures);
