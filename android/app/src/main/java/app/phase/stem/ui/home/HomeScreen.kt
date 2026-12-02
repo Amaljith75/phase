@@ -42,6 +42,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.phase.stem.data.ProjectEntity
+import app.phase.stem.ui.playlist.NewPlaylistDialog
+import app.phase.stem.ui.playlist.NewPlaylistCard
+import app.phase.stem.ui.playlist.PlaylistCard
+import app.phase.stem.ui.playlist.TrackMenu
+import app.phase.stem.ui.playlist.matching
+import app.phase.stem.ui.playlist.SearchField
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import app.phase.stem.data.TrackEntity
 import app.phase.stem.data.TrackStatus
 import app.phase.stem.ui.components.EmptyState
@@ -66,6 +79,8 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onLibrary: () -> Unit,
     onMashup: (String?) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+    onOpenPlayer: () -> Unit,
 ) {
     val graph = LocalGraph.current
     val tracks by graph.db.tracks().all().collectAsState(initial = emptyList())
@@ -76,6 +91,16 @@ fun HomeScreen(
     val settings = appSettings()
     val processing = tracks.filter { it.status in setOf(TrackStatus.IMPORTING, TrackStatus.QUEUED, TrackStatus.SEPARATING) }
     val byId = tracks.associateBy { it.id }
+    val playlists by graph.db.playlists().all().collectAsState(initial = emptyList())
+    var query by rememberSaveable { mutableStateOf("") }
+    var newPlaylist by remember { mutableStateOf(false) }
+    val songs = tracks.filter { it.status != TrackStatus.IMPORTING }
+    fun playFrom(list: List<TrackEntity>, start: TrackEntity?, name: String, shuffle: Boolean? = null) {
+        val ids = list.filter { it.isPlayable }.map { it.id }
+        if (ids.isEmpty()) return
+        graph.player.playFrom(ids, start?.id, name, shuffle)
+        onOpenPlayer()
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
@@ -89,6 +114,20 @@ fun HomeScreen(
                     Icon(Icons.Rounded.Settings, "Settings", tint = PhaseColors.Mist)
                 }
             }
+        }
+        item {
+            SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        if (query.isNotBlank()) {
+            val results = songs.matching(query)
+            item { SectionLabel("Results · ${results.size}", Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+            if (results.isEmpty()) item {
+                EmptyState(Icons.Rounded.Search, "No songs found", "Try another title or artist.")
+            }
+            items(results, key = { "s" + it.id }) { t ->
+                TrackRow(t, Modifier.padding(horizontal = 14.dp), onClick = { playFrom(results, t, "Search") }, trailing = { TrackMenu(t) })
+            }
+            return@LazyColumn
         }
         item { ImportDial(onImport) }
         item {
@@ -138,6 +177,13 @@ fun HomeScreen(
                 }
             }
         }
+        item { SectionLabel("Playlists", Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+        item {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                item { NewPlaylistCard { newPlaylist = true } }
+                items(playlists, key = { "pl" + it.id }) { p -> PlaylistCard(p) { onOpenPlaylist(p.id) } }
+            }
+        }
         if (projects.isNotEmpty() || mashups.isNotEmpty()) {
             item { SectionLabel("Your mixes", Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
             items(mashups.take(5), key = { "x" + it.id }) { x ->
@@ -175,16 +221,22 @@ fun HomeScreen(
             }
         }
         item {
-            SectionLabel("Recently imported", Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                if (tracks.size > 6) Text("SEE ALL", style = PhaseType.labelSmall, color = PhaseColors.Mist, modifier = Modifier.clickable(onClick = onLibrary).padding(6.dp))
+            SectionLabel("All songs · ${songs.size}", Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        }
+        if (songs.isEmpty()) item {
+            EmptyState(Icons.Rounded.LibraryMusic, "Your studio is empty", "Import MP3, WAV, FLAC, M4A, AAC or OGG files from your phone to begin.")
+        } else item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HardwareKey("PLAY ALL", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, active = true) { playFrom(songs, null, "All songs", shuffle = false) }
+                HardwareKey("SHUFFLE", Modifier.weight(1f), icon = Icons.Rounded.Shuffle) { playFrom(songs, null, "All songs", shuffle = true) }
             }
         }
-        val imported = tracks.filter { it.status != TrackStatus.IMPORTING }.take(6)
-        if (imported.isEmpty()) item {
-            EmptyState(Icons.Rounded.LibraryMusic, "Your studio is empty", "Import MP3, WAV, FLAC, M4A, AAC or OGG files from your phone to begin.")
+        items(songs, key = { "i" + it.id }) { t ->
+            TrackRow(t, Modifier.padding(horizontal = 14.dp), onClick = { playFrom(songs, t, "All songs") }, trailing = { TrackMenu(t) })
         }
-        items(imported, key = { "i" + it.id }) { t -> TrackRow(t, Modifier.padding(horizontal = 14.dp), onClick = { onOpenTrack(t) }) }
     }
+
+    if (newPlaylist) NewPlaylistDialog(onDismiss = { newPlaylist = false }) { onOpenPlaylist(it) }
 }
 
 /** The big tactile import control. */

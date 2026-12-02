@@ -1,5 +1,6 @@
 package app.phase.stem
 
+import app.phase.stem.data.PlaylistEntity
 import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -64,10 +65,39 @@ class AppGraph(val app: Application) {
         SeparationWorker.cancel(app, trackId)
         withContext(Dispatchers.IO) {
             db.projects().deleteForTrack(trackId)
+            db.playlists().removeTrackEverywhere(trackId)
             db.tracks().delete(trackId)
             storage.deleteTrack(trackId)
         }
     }
+
+    // ------------------------------------------------------------ playlists
+
+    /** Creates a playlist (optionally with songs) and returns its id. */
+    fun createPlaylist(name: String, trackIds: List<String> = emptyList(), onCreated: (String) -> Unit = {}) = scope.launch {
+        val id = java.util.UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        withContext(Dispatchers.IO) {
+            db.playlists().upsert(PlaylistEntity(id, name.trim().ifBlank { "New playlist" }.take(60), now, now))
+            if (trackIds.isNotEmpty()) db.playlists().add(id, trackIds, now)
+        }
+        onCreated(id)
+    }
+
+    fun addToPlaylist(id: String, trackIds: List<String>) = scope.launch(Dispatchers.IO) { db.playlists().add(id, trackIds, System.currentTimeMillis()) }
+
+    fun removeFromPlaylist(id: String, trackId: String) = scope.launch(Dispatchers.IO) {
+        db.playlists().removeTrack(id, trackId)
+        db.playlists().touch(id, System.currentTimeMillis())
+    }
+
+    fun reorderPlaylist(id: String, trackIds: List<String>) = scope.launch(Dispatchers.IO) { db.playlists().reorder(id, trackIds, System.currentTimeMillis()) }
+
+    fun renamePlaylist(id: String, name: String) = scope.launch(Dispatchers.IO) {
+        db.playlists().rename(id, name.trim().ifBlank { "Playlist" }.take(60), System.currentTimeMillis())
+    }
+
+    fun deletePlaylist(id: String) = scope.launch(Dispatchers.IO) { db.playlists().delete(id) }
 
     fun deleteMashup(id: String) = scope.launch {
         if (player.state.value.mashup?.id == id) player.close()

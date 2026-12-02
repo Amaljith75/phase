@@ -37,6 +37,9 @@ data class AppSettings(
     /** Final master: "original", "enhanced" (streaming loudness), "loud" (club). */
     val exportSound: String = "enhanced",
     val recordFormat: String = "wav",
+    val shuffle: Boolean = false,
+    /** Play queue repeat: OFF, ALL, ONE. */
+    val repeat: String = "OFF",
     val onlineLyrics: Boolean = true,
     val keepScreenOn: Boolean = true,
     val uiAccent: Long = 0xFFEDEDF2,
@@ -93,6 +96,8 @@ class SettingsStore(context: Context) {
             aacBitrate = prefs.getInt("aacBitrate", prefs.getInt("mp3Bitrate", d.aacBitrate)),
             exportSound = prefs.getString("exportSound", d.exportSound)!!,
             recordFormat = prefs.getString("recordFormat", d.recordFormat)!!,
+            shuffle = prefs.getBoolean("shuffle", d.shuffle),
+            repeat = prefs.getString("repeat", d.repeat)!!,
             onlineLyrics = prefs.getBoolean("onlineLyrics", d.onlineLyrics),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
             uiAccent = prefs.getLong("uiAccent", d.uiAccent),
@@ -119,6 +124,8 @@ class SettingsStore(context: Context) {
             .putInt("mp3Bitrate2", s.mp3Bitrate)
             .putInt("aacBitrate", s.aacBitrate)
             .putString("exportSound", s.exportSound)
+            .putBoolean("shuffle", s.shuffle)
+            .putString("repeat", s.repeat)
             .putString("recordFormat", s.recordFormat)
             .putBoolean("onlineLyrics", s.onlineLyrics)
             .putBoolean("keepScreenOn", s.keepScreenOn)

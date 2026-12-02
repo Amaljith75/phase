@@ -82,6 +82,13 @@ import app.phase.stem.audio.Bus
 import app.phase.stem.audio.NativeEngine
 import app.phase.stem.audio.Param
 import app.phase.stem.audio.QuickMode
+import androidx.compose.ui.text.style.TextAlign
+import app.phase.stem.audio.RepeatMode
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
@@ -136,6 +143,7 @@ fun PlayerScreen(onBack: () -> Unit, onLyrics: () -> Unit, onEffects: (Bus) -> U
     var showExport by remember { mutableStateOf(false) }
     var showSaveProject by remember { mutableStateOf(false) }
     var showPresets by remember { mutableStateOf(false) }
+    var showAddToPlaylist by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val tap = remember { TapTempo() }
     var tappedBpm by remember { mutableStateOf<Float?>(null) }
@@ -169,6 +177,7 @@ fun PlayerScreen(onBack: () -> Unit, onLyrics: () -> Unit, onEffects: (Bus) -> U
                     DropdownMenuItem(text = { Text("Save as project") }, onClick = { menu = false; showSaveProject = true })
                     DropdownMenuItem(text = { Text("Mix presets") }, onClick = { menu = false; showPresets = true })
                     DropdownMenuItem(text = { Text("Save song") }, onClick = { menu = false; showExport = true })
+                    if (state.mashup == null) DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { menu = false; showAddToPlaylist = true })
                     DropdownMenuItem(text = { Text("Reset all stems") }, onClick = {
                         menu = false
                         Bus.entries.forEach { player.resetBus(it) }
@@ -265,6 +274,9 @@ fun PlayerScreen(onBack: () -> Unit, onLyrics: () -> Unit, onEffects: (Bus) -> U
         // ---- performance deck: modes, DJ, EDM, sound pads ---------------------
         PerformancePanel(Modifier.weight(1f).fillMaxWidth())
 
+        // ---- song transport: shuffle · previous · play · next · repeat --------
+        if (state.mashup == null) QueueControls(state.playing)
+
         // ---- bottom navigation keys -----------------------------------------
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HardwareKey("LYRICS", Modifier.weight(1f), icon = Icons.Rounded.Lyrics, compact = true) { onLyrics() }
@@ -278,6 +290,7 @@ fun PlayerScreen(onBack: () -> Unit, onLyrics: () -> Unit, onEffects: (Bus) -> U
     if (showExport) ExportDialog(onDismiss = { showExport = false })
     if (showSaveProject) NameDialog("Save project", "${track.title} remix", onDismiss = { showSaveProject = false }) { player.saveProject(it) }
     if (showPresets) PresetsDialog(onDismiss = { showPresets = false })
+    if (showAddToPlaylist) app.phase.stem.ui.playlist.AddToPlaylistDialog(listOf(track.id)) { showAddToPlaylist = false }
 }
 
 @Composable
@@ -530,3 +543,41 @@ fun PresetsDialog(onDismiss: () -> Unit) {
 
 private fun kotlinx.coroutines.CoroutineScope.launchIO(block: suspend () -> Unit) =
     launch(kotlinx.coroutines.Dispatchers.IO) { block() }
+
+/** Spotify-style transport for the play queue (library, search results or a playlist). */
+@Composable
+private fun QueueControls(playing: Boolean) {
+    val player = LocalGraph.current.player
+    val q by player.queue.collectAsState()
+    val haptics = rememberHaptics()
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        if (q.name.isNotBlank() && q.ids.size > 1) {
+            Text(
+                "PLAYING FROM ${q.name.uppercase()} · ${q.pos + 1}/${q.ids.size}", style = PhaseType.labelSmall, color = PhaseColors.Steel,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            )
+        }
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+            IconButton(onClick = { haptics.tick(); player.toggleShuffle() }) {
+                Icon(Icons.Rounded.Shuffle, if (q.shuffle) "Shuffle on" else "Shuffle off", tint = if (q.shuffle) PhaseColors.accent else PhaseColors.Steel)
+            }
+            IconButton(onClick = { haptics.confirm(); player.previous() }, modifier = Modifier.size(52.dp)) {
+                Icon(Icons.Rounded.SkipPrevious, "Previous song", tint = PhaseColors.Chrome, modifier = Modifier.size(34.dp))
+            }
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(PhaseColors.accent).clickable { haptics.confirm(); player.togglePlay() },
+                contentAlignment = Alignment.Center,
+            ) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = PhaseColors.Void, modifier = Modifier.size(30.dp)) }
+            IconButton(onClick = { haptics.confirm(); player.next() }, modifier = Modifier.size(52.dp)) {
+                Icon(Icons.Rounded.SkipNext, "Next song", tint = PhaseColors.Chrome, modifier = Modifier.size(34.dp))
+            }
+            IconButton(onClick = { haptics.tick(); player.cycleRepeat() }) {
+                Icon(
+                    if (q.repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    when (q.repeat) { RepeatMode.OFF -> "Repeat off"; RepeatMode.ALL -> "Repeat all"; RepeatMode.ONE -> "Repeat one" },
+                    tint = if (q.repeat == RepeatMode.OFF) PhaseColors.Steel else PhaseColors.accent,
+                )
+            }
+        }
+    }
+}

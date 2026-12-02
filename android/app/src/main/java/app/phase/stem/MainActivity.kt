@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -127,7 +128,7 @@ private fun PhaseRoot() {
 
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route ?: "home"
-    val showChrome = route in setOf("home", "library", "settings")
+    val showChrome = route in setOf("home", "library", "settings", "playlist/{id}")
 
     Box(Modifier.fillMaxSize().background(PhaseColors.background)) {
         val pad = PaddingValues(top = 0.dp, bottom = if (showChrome) (if (playerState.track != null) 150.dp else 86.dp) else 0.dp)
@@ -140,6 +141,15 @@ private fun PhaseRoot() {
                     onOpenProject = { p -> graph.player.open(p.trackId, p); nav.navigate("player") },
                     onSettings = { nav.navigateTab("settings") },
                     onLibrary = { nav.navigateTab("library") },
+                    onOpenPlaylist = { id -> nav.navigate("playlist/$id") },
+                    onOpenPlayer = { nav.navigate("player") },
+                )
+            }
+            composable("playlist/{id}") { entry ->
+                app.phase.stem.ui.playlist.PlaylistScreen(
+                    entry.arguments?.getString("id") ?: "", pad,
+                    onBack = { nav.popBackStack() },
+                    onOpenPlayer = { nav.navigate("player") },
                 )
             }
             composable("library") {
@@ -237,6 +247,9 @@ private fun MiniPlayer(onOpen: () -> Unit) {
             }
             IconButton(onClick = { graph.player.togglePlay() }) {
                 Icon(if (s.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = PhaseColors.Chrome)
+            }
+            if (s.mashup == null) IconButton(onClick = { graph.player.next() }) {
+                Icon(Icons.Rounded.SkipNext, "Next song", tint = PhaseColors.Chrome)
             }
         }
         LinearProgressIndicator(

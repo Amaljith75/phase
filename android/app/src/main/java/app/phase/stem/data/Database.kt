@@ -205,9 +205,111 @@ interface ExportDao {
     suspend fun forTrack(trackId: String): List<ExportEntity>
 }
 
+/** A user playlist. */
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+/** A song in a playlist, in [position] order. */
+@Entity(tableName = "playlist_tracks", primaryKeys = ["playlistId", "trackId"])
+data class PlaylistTrackEntity(
+    val playlistId: String,
+    val trackId: String,
+    val position: Int,
+    val addedAt: Long,
+)
+
+/** Playlist with its song count and first songs (for cover art). */
+data class PlaylistSummary(
+    val id: String,
+    val name: String,
+    val updatedAt: Long,
+    val count: Int,
+    val firstTrackId: String?,
+)
+
+@Dao
+interface PlaylistDao {
+    @Query(
+        """SELECT p.id, p.name, p.updatedAt,
+           (SELECT COUNT(*) FROM playlist_tracks pt JOIN tracks t ON t.id = pt.trackId WHERE pt.playlistId = p.id) AS count,
+           (SELECT pt.trackId FROM playlist_tracks pt JOIN tracks t ON t.id = pt.trackId WHERE pt.playlistId = p.id ORDER BY pt.position LIMIT 1) AS firstTrackId
+           FROM playlists p ORDER BY p.updatedAt DESC""",
+    )
+    fun all(): Flow<List<PlaylistSummary>>
+
+    @Query("SELECT * FROM playlists WHERE id = :id")
+    fun observe(id: String): Flow<PlaylistEntity?>
+
+    @Query("SELECT t.* FROM playlist_tracks pt JOIN tracks t ON t.id = pt.trackId WHERE pt.playlistId = :id ORDER BY pt.position")
+    fun tracks(id: String): Flow<List<TrackEntity>>
+
+    @Query("SELECT t.* FROM playlist_tracks pt JOIN tracks t ON t.id = pt.trackId WHERE pt.playlistId = :id ORDER BY pt.position")
+    suspend fun tracksOnce(id: String): List<TrackEntity>
+
+    @Query("SELECT playlistId FROM playlist_tracks WHERE trackId = :trackId")
+    suspend fun playlistsWith(trackId: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(p: PlaylistEntity)
+
+    @Query("UPDATE playlists SET name = :name, updatedAt = :now WHERE id = :id")
+    suspend fun rename(id: String, name: String, now: Long)
+
+    @Query("UPDATE playlists SET updatedAt = :now WHERE id = :id")
+    suspend fun touch(id: String, now: Long)
+
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlistId = :id")
+    suspend fun nextPosition(id: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertTrack(e: PlaylistTrackEntity)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :id AND trackId = :trackId")
+    suspend fun removeTrack(id: String, trackId: String)
+
+    @Query("UPDATE playlist_tracks SET position = :position WHERE playlistId = :id AND trackId = :trackId")
+    suspend fun setPosition(id: String, trackId: String, position: Int)
+
+    @Query("DELETE FROM playlist_tracks WHERE trackId = :trackId")
+    suspend fun removeTrackEverywhere(trackId: String)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :id")
+    suspend fun clear(id: String)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: String)
+
+    @androidx.room.Transaction
+    suspend fun add(id: String, trackIds: List<String>, now: Long) {
+        var pos = nextPosition(id)
+        trackIds.forEach { insertTrack(PlaylistTrackEntity(id, it, pos++, now)) }
+        touch(id, now)
+    }
+
+    @androidx.room.Transaction
+    suspend fun reorder(id: String, trackIds: List<String>, now: Long) {
+        trackIds.forEachIndexed { i, t -> setPosition(id, t, i) }
+        touch(id, now)
+    }
+
+    @androidx.room.Transaction
+    suspend fun delete(id: String) {
+        clear(id)
+        deletePlaylist(id)
+    }
+}
+
 @Database(
-    entities = [TrackEntity::class, ProjectEntity::class, PresetEntity::class, ExportEntity::class, MashupEntity::class],
-    version = 2,
+    entities = [
+        TrackEntity::class, ProjectEntity::class, PresetEntity::class, ExportEntity::class, MashupEntity::class,
+        PlaylistEntity::class, PlaylistTrackEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
 )
 abstract class PhaseDatabase : RoomDatabase() {
@@ -216,6 +318,7 @@ abstract class PhaseDatabase : RoomDatabase() {
     abstract fun presets(): PresetDao
     abstract fun exports(): ExportDao
     abstract fun mashups(): MashupDao
+    abstract fun playlists(): PlaylistDao
 
     companion object {
         private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -228,8 +331,21 @@ abstract class PhaseDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `playlists` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `playlist_tracks` (`playlistId` TEXT NOT NULL, `trackId` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `trackId`))",
+                )
+            }
+        }
+
         fun create(context: Context) = Room.databaseBuilder(context, PhaseDatabase::class.java, "phase.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
 }

@@ -46,8 +46,8 @@ class PlaybackService : Service() {
                 override fun onPause() = player.setPlaying(false)
                 override fun onSeekTo(pos: Long) = player.seek(pos / 1000.0)
                 override fun onStop() = player.setPlaying(false)
-                override fun onSkipToNext() = player.skip(10.0)
-                override fun onSkipToPrevious() = player.skip(-10.0)
+                override fun onSkipToNext() = player.next()
+                override fun onSkipToPrevious() = player.previous()
             })
             isActive = true
         }
@@ -61,6 +61,8 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_TOGGLE -> player.togglePlay()
+            ACTION_NEXT -> player.next()
+            ACTION_PREV -> player.previous()
             ACTION_STOP -> {
                 player.setPlaying(false)
                 stopSelf()
@@ -125,6 +127,8 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val toggle = PendingIntent.getService(this, 1, Intent(this, PlaybackService::class.java).setAction(ACTION_TOGGLE), PendingIntent.FLAG_IMMUTABLE)
+        val next = PendingIntent.getService(this, 3, Intent(this, PlaybackService::class.java).setAction(ACTION_NEXT), PendingIntent.FLAG_IMMUTABLE)
+        val prev = PendingIntent.getService(this, 4, Intent(this, PlaybackService::class.java).setAction(ACTION_PREV), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 2, Intent(this, PlaybackService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -134,11 +138,13 @@ class PlaybackService : Service() {
             .setDeleteIntent(stop)
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(android.R.drawable.ic_media_previous, "Previous", prev)
             .addAction(
                 if (s.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
                 if (s.playing) "Pause" else "Play", toggle,
             )
-            .setStyle(MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0))
+            .addAction(android.R.drawable.ic_media_next, "Next", next)
+            .setStyle(MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
             .build()
     }
 
@@ -155,6 +161,8 @@ class PlaybackService : Service() {
         const val NOTIF_ID = 4202
         const val ACTION_TOGGLE = "app.phase.stem.TOGGLE"
         const val ACTION_STOP = "app.phase.stem.STOP"
+        const val ACTION_NEXT = "app.phase.stem.NEXT"
+        const val ACTION_PREV = "app.phase.stem.PREV"
 
         fun start(context: Context) {
             runCatching { androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, PlaybackService::class.java)) }

@@ -34,6 +34,34 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+enum class RepeatMode {
+    OFF, ALL, ONE;
+
+    companion object {
+        fun of(name: String) = entries.firstOrNull { it.name == name } ?: OFF
+    }
+}
+
+/** The list being played. [order] maps play order to [ids] (shuffled or not); [pos] is the place in [order]. */
+data class PlayQueue(
+    val ids: List<String> = emptyList(),
+    val order: List<Int> = emptyList(),
+    val pos: Int = -1,
+    val name: String = "",
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF,
+) {
+    val currentIndex: Int? get() = order.getOrNull(pos)
+
+    /** Rebuilds the play order so [start] (an index into ids) plays now. */
+    fun reordered(start: Int): PlayQueue {
+        if (ids.isEmpty()) return copy(order = emptyList(), pos = -1)
+        val s = start.coerceIn(ids.indices)
+        return if (shuffle) copy(order = listOf(s) + ids.indices.filter { it != s }.shuffled(), pos = 0)
+        else copy(order = ids.indices.toList(), pos = s)
+    }
+}
+
 data class PlayerState(
     val track: TrackEntity? = null,
     val stemMode: Boolean = false,
@@ -112,7 +140,7 @@ class PlayerController(
     // ------------------------------------------------------------ loading ---
 
     /** Opens a track (and optionally a saved project's mix). */
-    fun open(trackId: String, project: ProjectEntity? = null) {
+    fun open(trackId: String, project: ProjectEntity? = null, autoPlay: Boolean = false) {
         scope.launch {
             loadMutex.withLock {
                 val t = withContext(Dispatchers.IO) { db.tracks().get(trackId) } ?: return@withLock
@@ -120,11 +148,13 @@ class PlayerController(
                     _state.update { it.copy(error = "Track is still importing") }
                     return@withLock
                 }
+                syncQueue(trackId)
                 val current = _state.value
                 if (current.track?.id == trackId && project == null && current.mashup == null &&
                     current.stemMode == (t.isSeparated && storage.hasAllStems(t.id))
                 ) {
                     _state.update { it.copy(track = t) }
+                    if (autoPlay && !NativeEngine.nIsPlaying()) setPlaying(true)
                     return@withLock
                 }
                 saveNow()
@@ -134,9 +164,105 @@ class PlayerController(
                 applyMix(mixState)
                 _state.update { it.copy(projectId = project?.id, projectName = project?.name, mashup = null) }
                 applyTempo(t.bpm, t.beatOffset)
+                if (autoPlay) setPlaying(true)
                 withContext(Dispatchers.IO) { db.tracks().touchPlayed(t.id, System.currentTimeMillis()) }
             }
         }
+    }
+
+    // -------------------------------------------------------------- queue ---
+
+    private val _queue = MutableStateFlow(
+        PlayQueue(shuffle = settings.current.shuffle, repeat = RepeatMode.of(settings.current.repeat)),
+    )
+    /** What plays next: the list a song was started from (library, search, playlist). */
+    val queue: StateFlow<PlayQueue> = _queue.asStateFlow()
+
+    /** Plays [startId] (or the first song) from [ids], continuing through the list. */
+    fun playFrom(ids: List<String>, startId: String?, name: String, shuffle: Boolean? = null) {
+        if (ids.isEmpty()) return
+        val q = _queue.value.copy(ids = ids, name = name, shuffle = shuffle ?: _queue.value.shuffle)
+        val start = startId?.let { ids.indexOf(it) }?.takeIf { it >= 0 } ?: if (q.shuffle) ids.indices.random() else 0
+        _queue.value = q.reordered(start)
+        if (shuffle != null) persistQueueMode()
+        open(ids[start], autoPlay = true)
+    }
+
+    /** A song opened from outside a list joins the library queue. */
+    private suspend fun syncQueue(trackId: String) {
+        val q = _queue.value
+        if (trackId in q.ids) {
+            _queue.value = q.copy(pos = q.order.indexOf(q.ids.indexOf(trackId)).coerceAtLeast(0))
+            return
+        }
+        val lib = withContext(Dispatchers.IO) { db.tracks().allOnce() }.sortedByDescending { it.importedAt }.map { it.id }
+        _queue.value = q.copy(ids = lib, name = "Library").reordered(lib.indexOf(trackId).coerceAtLeast(0))
+    }
+
+    fun next() = skipTrack(+1, auto = false)
+
+    /** Restarts the song if it has played a few seconds, otherwise goes back one. */
+    fun previous() {
+        if (NativeEngine.nPosition() > 3.0 || _state.value.mashup != null) {
+            seek(0.0)
+            return
+        }
+        skipTrack(-1, auto = false)
+    }
+
+    private fun skipTrack(dir: Int, auto: Boolean) {
+        if (_state.value.mashup != null) return
+        val q = _queue.value
+        if (q.ids.isEmpty()) return
+        val wasPlaying = NativeEngine.nIsPlaying() || auto
+        scope.launch {
+            var pos = q.pos
+            repeat(q.ids.size) {
+                pos += dir
+                if (pos !in q.order.indices) {
+                    if (auto && q.repeat == RepeatMode.OFF && dir > 0) {
+                        // End of the list: stop at the start of the last song, like Spotify.
+                        setPlaying(false)
+                        seek(0.0)
+                        return@launch
+                    }
+                    pos = if (pos < 0) q.order.lastIndex else 0
+                }
+                val id = q.ids[q.order[pos]]
+                val t = withContext(Dispatchers.IO) { db.tracks().get(id) }
+                if (t != null && t.isPlayable) {
+                    _queue.value = _queue.value.copy(pos = pos)
+                    open(id, autoPlay = wasPlaying)
+                    return@launch
+                }
+            }
+        }
+    }
+
+    fun toggleShuffle() {
+        val q = _queue.value
+        val cur = q.currentIndex
+        _queue.value = q.copy(shuffle = !q.shuffle).reordered(cur ?: 0)
+        persistQueueMode()
+    }
+
+    fun cycleRepeat() {
+        _queue.update { it.copy(repeat = RepeatMode.entries[(it.repeat.ordinal + 1) % RepeatMode.entries.size]) }
+        persistQueueMode()
+    }
+
+    private fun persistQueueMode() {
+        val q = _queue.value
+        settings.update { it.copy(shuffle = q.shuffle, repeat = q.repeat.name) }
+    }
+
+    /** Song finished: repeat it, play the next one, or stop. */
+    private fun onTrackEnded() {
+        if (_state.value.mashup != null) return
+        if (_queue.value.repeat == RepeatMode.ONE) {
+            seek(0.0)
+            setPlaying(true)
+        } else skipTrack(+1, auto = true)
     }
 
     /** Hot-swaps from full mix to stems (after separation) without losing place. */
@@ -366,7 +492,10 @@ class PlayerController(
         ticker = scope.launch {
             while (isActive) {
                 val playing = NativeEngine.nIsPlaying()
-                if (NativeEngine.nConsumeEnded()) onPlayStateChanged?.invoke(false)
+                if (NativeEngine.nConsumeEnded()) {
+                    onPlayStateChanged?.invoke(false)
+                    onTrackEnded()
+                }
                 _state.update {
                     it.copy(
                         position = NativeEngine.nPosition(), playing = playing,
